@@ -4412,12 +4412,14 @@ static int proto_frame(const uint8_t *p, uint32_t n)
         ui.rs_off = 0;
         ui.rs_t = fm1_ms;
         return 1;
+#ifdef LX_FLASH_READ                             /* (the device's raw flash read, lxrfm1.c; the hosts have none) */
     case 0x48:                                   /* the whole flash read (the pages' full backup): 256 bytes at off, raw */
-        if (k < 5u || off > 0x100000u - 256u || st_read(off, px_raw + 5, 256u))
+        if (k < 5u || off > 0x100000u - 256u || LX_FLASH_READ(off, px_raw + 5, 256u))
             return 1;
         px_raw[0] = 0;
         proto_reply(0x49, px_raw, 5u + 256u);   /* (px_raw[1..4]: off, as asked) */
         return 1;
+#endif
     }
     return 0;
 }

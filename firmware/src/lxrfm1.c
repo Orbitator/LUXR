@@ -108,6 +108,7 @@ _Static_assert(FL_OTA_LO == 0x000BB000u && FL_OTA_HI == 0x000C0000u && FL_DATA_L
 #include "ota.c"
 static void oc_banner(const char *a, const char *b);
 #include "ota_hw.c"
+#define LX_FLASH_READ st_read             /* lx_ui.c frame 0x48: the raw flash (storage_hw.c), the pages' full backup */
 #include "lx_ui.c"
 #include "master.c"
 #include "oc_main.c"
