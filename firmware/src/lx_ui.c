@@ -1181,7 +1181,6 @@ static void store_migrate3(void)                 /* LAYOUT 2 (14 slots of 20 KiB
                                                   * first: slot i's new place ends before the old slot i + 1 begins */
 {
     uint32_t i, moved = 0, lost = 0;
-    char m[28];
     for (i = 0; i < NSLOT; i++) {
         uint32_t mg = 0, done = 0;
         if (i < NSLOT_L2 && io_store_read(ST_L2(i), &mg, 4) == 0 && slot_magic(mg)) {
@@ -1197,14 +1196,8 @@ static void store_migrate3(void)                 /* LAYOUT 2 (14 slots of 20 KiB
         if (!done && io_store_read(ST_PROJ(i), &mg, 4) == 0 && mg != 0xFFFFFFFFu)
             io_store_erase(ST_PROJ(i));          /* (what was there before: an empty slot now) */
     }
-    str_cpy(m, "PATCHES MOVED: ", sizeof m);
-    fmt_u(m + str_len(m), moved);
-    if (lost) {
-        str_cat(m, ", LOST ", sizeof m);
-        fmt_u(m + str_len(m), lost);
-    }
     if (moved || lost)
-        ui_say(m);
+        say_u("PATCHES MOVED: ", moved, lost ? ", LOST " : "", lost);
 }
 static void store_scan(void)
 {
@@ -1832,27 +1825,22 @@ static void pset(uint32_t id, int32_t v)
     uint32_t t = song.sel % NTRK;
     if (id == P_PCOPY || id == P_PPASTE) {       /* PATTERNS, KNOB 3 / 4: a turn copies / pastes the pattern KNOB 1 shows */
         uint32_t k = (uint32_t)pget(P_PAT) - 1u;
-        char m[24];
         if (v == pget(id))
             return;
         if (id == P_PCOPY) {
             memcpy(&clip_pat, &pat[k % NPAT], sizeof clip_pat);
             memcpy(clip_plk, plk[k % NPAT], sizeof clip_plk);
             clip_pat_ok = (uint8_t)(k + 1u);
-            str_cpy(m, "P", sizeof m);
-            fmt_u(m + 1, k + 1u);
-            str_cat(m, " COPIED", sizeof m);
+            say_u("P", k + 1u, " COPIED", 0);
         } else if (!clip_pat_ok) {
-            str_cpy(m, "COPY ONE FIRST (" KD3 ")", sizeof m);
+            ui_say("COPY ONE FIRST (" KD3 ")");
         } else {
             if (k == song.pat)
                 undo_take();                     /* (undo keeps the pattern playing) */
             memcpy(&pat[k % NPAT], &clip_pat, sizeof clip_pat);
             memcpy(plk[k % NPAT], clip_plk, sizeof clip_plk);
-            str_cpy(m, "PASTED INTO P", sizeof m);
-            fmt_u(m + str_len(m), k + 1u);
+            say_u("PASTED INTO P", k + 1u, "", 0);
         }
-        ui_say(m);
         return;
     }
     if (id == P_LOAD) {                          /* STORE, KNOB 4: a turn loads the slot (what KNOB 3 says); an empty slot: a new,
@@ -2256,12 +2244,10 @@ static void go_page(uint32_t pg)
 static void black_key(uint32_t b)
 {
     uint32_t t = song.sel % NTRK;
-    char m[28];
     switch (b) {
     case BK_SNAP1: case BK_SNAP2: {              /* SNAPSHOT: SHIFT keeps the sound now; held: the one kept, let go: back */
         uint32_t k = b - BK_SNAP1;
-        str_cpy(m, "SNAPSHOT ", sizeof m);
-        fmt_u(m + str_len(m), k + 1u);
+        const char *m = "";
         if (ui.shift) {
             if (snap_on) { ui_say("LET GO THE SNAPSHOT FIRST"); break; }
             kit_take(&snaps[k].k);
@@ -2270,9 +2256,9 @@ static void black_key(uint32_t b)
             snaps[k].mute = song.mute;
             snaps[k].solo = song.solo;
             snap_ok |= (uint8_t)(1u << k);
-            str_cat(m, " KEPT", sizeof m);
+            m = " KEPT";
         } else if (!((snap_ok >> k) & 1u)) {
-            str_cat(m, " EMPTY (SHIFT: KEEP)", sizeof m);
+            m = " EMPTY (SHIFT: KEEP)";
         } else if (!snap_on) {
             kit_take(&snap_bak.k);
             snap_bak.mflt = song.mflt;
@@ -2286,7 +2272,7 @@ static void black_key(uint32_t b)
             song.solo = snaps[k].solo;
             snap_on = (uint8_t)(k + 1u);
         }
-        ui_say(m);
+        say_u("SNAPSHOT ", k + 1u, m, 0);
         break;
     }
     case BK_MUTE:
@@ -2812,10 +2798,7 @@ static void smk_pad(uint32_t w, uint32_t vel)    /* pad w (1-8 top row = 0..7, 9
 }
 static void smk_say_pat(const char *what, uint32_t n)
 {
-    char m[24];
-    str_cpy(m, what, sizeof m);
-    fmt_u(m + str_len(m), n);
-    ui_say(m);
+    say_u(what, n, "", 0);
 }
 static void smk_outer(uint32_t k, uint32_t vel)  /* C3..E3: pattern 1..5 cued; G#5 / A5 the pattern before / after; A#5
                                                   * CHAIN on / off; B5 SONG on / off; C6 FILL while held */

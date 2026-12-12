@@ -2,6 +2,7 @@
  * LUXR: the app on the computer (sound, sequencer, panel, store), screenshots of its pages and a demo WAV.
  *   test_lx OUTDIR          (OUTDIR/lxr_demo.wav, OUTDIR/lx_<page>.ppm) */
 #include "../host/lx_host.c"
+#include <math.h>                                /* (fabsf) */
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
