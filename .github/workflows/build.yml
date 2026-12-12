@@ -57,8 +57,8 @@ jobs:
       - name: FM-1 unchanged by the SMK-37 port (app and loader byte-identical to the base's)
         if: github.ref != 'refs/heads/main'
         # the base: main, with the shared features merged into this branch that main has not taken yet
-        # (feature/boot-last-patch; back to origin/main once that is in main)
-        env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1", FM1_BASE: "origin/feature/boot-last-patch" }
+        # (feature/boot-last-patch with the FM-1 size fix bd5e2c2 on it; back to origin/main once that is in main)
+        env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1", FM1_BASE: "bd5e2c28c767a655adafd32b4fc43f0ad64b74a5" }
         shell: bash
         run: |
           set -e
