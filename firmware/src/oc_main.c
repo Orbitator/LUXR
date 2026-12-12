@@ -232,14 +232,10 @@ static void fm1_main(void)
 {
     uint32_t f;
     f = irq_save();
-#if BOARD_SMK37
     {
         uint32_t id = FL_FAR(fl_jedec_ram)();
-        flash_ok = FL_JEDEC_OK(id);               /* the SMK-37's 1 MiB part (fm1_flash_map.h) */
+        flash_ok = FL_JEDEC_OK(id);               /* a known 1 MiB part (fm1_flash_map.h; else no saves, no update from here) */
     }
-#else
-    flash_ok = FL_FAR(fl_jedec_ram)() == 0x856014u;   /* the expected 1 MiB part (else no update from here) */
-#endif
     irq_restore(f);
     if (flash_ok) {
         ota_boot_cleanup();                       /* the staging area an update left */
