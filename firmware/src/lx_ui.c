@@ -1857,21 +1857,19 @@ static void pset(uint32_t id, int32_t v)
     }
     if (id == P_LDEL) {                          /* CC LEARN, KNOB 3: a turn deletes the entry shown */
         if (v != pget(id)) {
-            uint32_t n = cc_count();
-            char m[28];
+            uint32_t n = cc_count(), cc;
             if (!n) {
                 ui_say("NOTHING MAPPED");
                 return;
             }
             cc_pack();
-            str_cpy(m, "DELETED: CC", sizeof m);
-            fmt_u(m + str_len(m), ccmap[ui.lsel % NMAP].cc);
+            cc = ccmap[ui.lsel % NMAP].cc;
             memset(&ccmap[ui.lsel % NMAP], 0, sizeof ccmap[0]);
             cc_pack();
             if (ui.lsel && ui.lsel >= cc_count())
                 ui.lsel--;
             settings_save();
-            ui_say(m);
+            say_u("DELETED: CC", cc, "", 0);
         }
         return;
     }
