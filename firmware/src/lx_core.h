@@ -3,6 +3,9 @@
  * (the original LXR transient samples, build/gen/lxr_transients.h), sixteen patterns of up to 64 steps a track
  * (four bars, each track its own length). One voice per track, as on a drum machine. Fixed point (no FPU). */
 #include <stdint.h>
+#ifndef BOARD_SMK37
+#define BOARD_SMK37 0            /* (fm1_cc.h on the device; the computer builds are the FM-1's) */
+#endif
 
 #define NTRK 8
 #define NSTEP 64
@@ -164,6 +167,12 @@ static song_t song;
 static voice_t voice[NTRK];
 
 static inline int32_t clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+#if defined(BOARD_SMK37) && BOARD_SMK37
+/* the SMK-37's wheels (lx_ui.c smk_input -> lx_synth.c): the selected sound's tune, the master filter's low-pass */
+static volatile int16_t smk_wtune;   /* 1/16 semitones, -192..192, on sound smk_wtrk */
+static volatile uint8_t smk_wtrk;
+static volatile uint8_t smk_wflt;    /* 0..64: the mod wheel bringing the master low-pass down */
+#endif
 static volatile uint32_t fm1_ms;  /* milliseconds since boot (TIMER5 ISR) */
 #ifndef RING_PUBLISH
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")   /* slot store before the index update (usb.c) */

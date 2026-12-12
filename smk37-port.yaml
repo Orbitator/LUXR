@@ -10,7 +10,7 @@ firmware:
   board_layer: by_hand      # from genkigenki/Felucca smk37 (Felucca 1.6, 1727537), applied by hand
   lost_on_smk:
     - TRS MIDI IN / clock in (PH8 is a key-matrix row on the SMK-37; USB MIDI in/clock stays)
-    - patch slots 36 -> 34 (the SMK-37 keeps factory data where LUXR stores its last two slots)
+    - patch slots 36 -> 32 (the SMK-37 keeps factory data in part of the area; guard sectors around it, owner's choice)
     - legacy store migration (LXP layout 1/2 from old FM-1 versions) is not carried over
   priorities:
     - pads as 16 step buttons of the selected sound, with playhead
@@ -142,8 +142,10 @@ midi:
   trs_out: open             # see open_questions
 
 storage:
-  slots: 34
-  layout: "settings + 14 slots in 0x9D000-0xBAFFF, 20 slots in 0xC2000-0xE9FFF; protected areas never written"
+  slots: 32                 # owner: 32 instead of 34, for safety margins
+  layout: "settings + 14 slots + owner tag in 0x9D000-0xBAFFF; 18 slots in 0xC4000-0xE7FFF"
+  guard: "0xC2000-0xC3FFF and 0xE8000-0xE9FFF never written (next to USRTRIM / the stock marker)"
+  allow_list: "RAM flash driver: only staging 0xBB000-0xBFFFF, the two windows, the stock marker sector 0xEA000"
 
 open_questions:
   - TRS jack as MIDI OUT (UART1 TX, clock + notes)? default no

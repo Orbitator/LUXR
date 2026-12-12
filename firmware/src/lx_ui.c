@@ -32,6 +32,31 @@ static int io_store_read(uint32_t off, void *d, uint32_t n);         /* the stor
 static int io_store_erase(uint32_t off);                            /* its 4 KiB sector at off */
 static int io_store_prog(uint32_t off, const void *s, uint32_t n);  /* into erased flash */
 static int32_t io_batt(void);                    /* the battery divider, 0..1023 (-1: none) */
+#if BOARD_SMK37                                  /* SMK-37 (oc_main.c): the controls the FM-1 does not have */
+static uint32_t io_smk_pressed(void);            /* bit 0 KNOB BANK, 1 FADER BANK, 2 <, 3 > pressed since the last call */
+static uint32_t io_smk_held(void);               /* .. held */
+static int32_t io_smk_event(void);               /* an outer key (keybed 0..4 C3..E3, 32..36 G#5..C6) or 0x40 + a pad (0..7
+                                                  * top row, 8..15 bottom), << 8 | velocity (0 = let go); -1: none */
+static uint32_t io_key_vel(uint32_t k);          /* the velocity of note key k's last press, 1..127 (the factory curves) */
+static void io_smk_led(uint32_t id, int on);     /* the LED of SMK button id 0..3 */
+static void io_pad_led(uint32_t pad, uint32_t rgb);   /* a pad's colour, 0xRRGGBB */
+static uint32_t io_fader(uint32_t i);            /* fader 1..4 (0..3): 0..127, 0x80 while the readings settle */
+static int32_t io_bend(void);                    /* the pitch wheel: -8192..8191 */
+static uint32_t io_modw(void);                   /* the mod wheel: 0..127 */
+#define KNOB1 "K5"
+#define KNOB4 "K8"
+#define KD1 "K5"                                 /* (the screen's short names of the four dials) */
+#define KD2 "K6"
+#define KD3 "K7"
+#define KD4 "K8"
+#else
+#define KNOB1 "KNOB 1"
+#define KNOB4 "KNOB 4"
+#define KD1 "K1"
+#define KD2 "K2"
+#define KD3 "K3"
+#define KD4 "K4"
+#endif
 #ifndef OC_VERSION
 #define OC_VERSION "v0.1"
 #endif
@@ -94,6 +119,9 @@ enum {
     P_CTHR, P_CRAT, P_CATK, P_CREL, P_CMAK, P_CLIM,
     P_LCEIL, P_LREL,
     P_PCLIP, P_ALVL, P_ATGT, P_OGAIN,
+#if BOARD_SMK37
+    P_KVEL,                                      /* (SMK-37: KEY VELOCITY) */
+#endif
     P_COUNT
 };
 enum { FM_NUM, FM_PCT, FM_BIP, FM_NAME, FM_STEPS, FM_PAN, FM_X100, FM_BPM, FM_SMP, FM_PAT, FM_LOAD, FM_TONE, FM_PROB,
@@ -121,9 +149,42 @@ static const char *const N_LEARN[] = {"OFF", "ON", "CLEAR"};
 static const char *const N_SEND[] = {"LOOP", "STOP"};
 static const char *const N_NKIT[] = {"FACTORY", "KEEP"};
 static const char *const N_OGAIN[] = {"0 DB", "+3 DB", "+6 DB"};
+#if BOARD_SMK37
+/* KEY VELOCITY (SMK-37): the keys' velocity from the unit's factory curves as it is, softer or harder, or fixed */
+enum { KV_DYN, KV_SOFT, KV_HARD, KV_64, KV_100, KV_127, KV_N };
+static const char *const N_KVEL[KV_N] = {"DYNAMIC", "SOFT", "HARD", "FIXED 64", "FIXED 100", "FIXED 127"};
+static uint8_t kvel_mode;                        /* KV_* (the settings) */
+static uint32_t kvel_of(uint32_t v)              /* a key's velocity 1..127 as KEY VELOCITY says */
+{
+    uint32_t r;
+    v = v ? (v > 127u ? 127u : v) : 1u;
+    switch (kvel_mode) {
+    case KV_SOFT: for (r = 1; r * r < v * 127u; r++) ; return r > 127u ? 127u : r;   /* sqrt: loud sooner */
+    case KV_HARD: r = v * v / 127u; return r ? r : 1u;                               /* squared: loud later */
+    case KV_64: return 64u;
+    case KV_100: return 100u;
+    case KV_127: return 127u;
+    }
+    return v;
+}
+/* the SMK-37's own controls' state (smk_input) */
+enum { SX_KBANK = 1, SX_FBANK = 2, SX_LEFT = 4, SX_RIGHT = 8 };
+enum { FB_LEVEL, FB_PAN, FB_DLY, FB_REV, FB_N };
+static const char *const FB_NAME[FB_N] = {"LEVEL", "PAN", "DELAY", "REVERB"};
+static struct {
+    uint8_t fbank, fgrp, fnew, flast[4];         /* faders: the bank, sounds 1-4 (0) / 5-8 (1), a new bank (takeover) */
+    uint8_t chain_last;                          /* CHAIN on again: the length it had */
+    uint16_t pheld, pnew;                        /* pads held, set by this press (kept when let go) */
+    uint8_t kv;                                  /* the velocity of the key being handled (KEY VELOCITY) */
+} sx = {0, 0, 1, {0xFF, 0xFF, 0xFF, 0xFF}, 4, 0, 0, 100};
+#endif
 static const char *const N_RATIO[] = {"1:1", "1.5:1", "2:1", "3:1", "4:1", "6:1", "10:1", "LIMIT"};
 static const char *N_THEME[UI_NPALETTES];
+#if BOARD_SMK37
+#define NSLOT 32u                                /* (8 KiB each; the SMK-37's two store windows with guard sectors, smk_store.c) */
+#else
 #define NSLOT 36u                                /* (8 KiB each; LAYOUT 2 had 14 of 20 KiB) */
+#endif
 #define NMAP_UI 32                               /* (= NMAP: the CC map's entries) */
 static const pdesc_t PD[P_COUNT] = {
     [P_BPM] = {"TEMPO", FM_BPM, 60, 200, 0},
@@ -242,10 +303,17 @@ static const pdesc_t PD[P_COUNT] = {
     [P_ALVL] = {"AUTO", FM_NAME, 0, 1, N_OFFON},
     [P_ATGT] = {"TARGET", FM_DBS, -12, 0, 0},
     [P_OGAIN] = {"OUTPUT", FM_NAME, 0, 2, N_OGAIN},
+#if BOARD_SMK37
+    [P_KVEL] = {"KEY VELO", FM_NAME, 0, KV_N - 1, N_KVEL},
+#endif
 };
 /* the four cards of each page: row A, row B (SHIFT) */
 static const uint8_t PAGE_P[PG_N][8] = {
+#if BOARD_SMK37
+    [PG_KIT] = {P_BPM, P_SWING, P_TUNE, P_KDEC, P_MIDICH, P_THEME, P_VERSION, P_KVEL},
+#else
     [PG_KIT] = {P_BPM, P_SWING, P_TUNE, P_KDEC, P_MIDICH, P_THEME, P_VERSION, 0},
+#endif
     [PG_SEQ] = {P_LEN, P_SVEL, P_ROT, P_EUCLID, P_PLEN, P_COPY, P_SACC, P_SPEED},
     [PG_LIVE] = {P_LVEL, P_QGRID, P_QROUND, P_CLICK, 0, 0, 0, 0},
     [PG_VOICE] = {P_V0, P_V1, P_V2, P_V3, P_V4, P_V5, P_V6, P_V7},
@@ -384,7 +452,11 @@ static void fmt_u(char *b, uint32_t v);
 #define ST_PROJ(i) (0x1000u + SLOT_SZ * (uint32_t)(i))
 #define ST_L2(i) (0x1000u + 0x5000u * (uint32_t)(i))   /* (LAYOUT 2: 14 slots of 20 KiB) */
 #define NSLOT_L2 14u
+#if BOARD_SMK37
+#define ST_END (0x1000u + 32u * 0x2000u)         /* (smk_store.c SMKS_LEN: the settings and 32 slots) */
+#else
 #define ST_END 0x49000u
+#endif
 #define ST_OLD(i) (0x1000u + 0x3000u * (uint32_t)(i))   /* (LXP1..3) */
 #define NSLOT_OLD 8u
 #define MAGIC_SET 0x3354584Cu                    /* "LXT3": + the MIDI clock, the CC map */
@@ -408,7 +480,7 @@ typedef struct { uint8_t ch, cc, pid, trk; } ccmap_t;   /* a controller (channel
 typedef struct {
     uint32_t magic;
     uint8_t theme, midi_ch, click, slot, qgrid, qround, layout, pad;
-    uint8_t clk_src, clk_out, ogain, pad2;       /* (LXT3; OUTPUT: 0 before) */
+    uint8_t clk_src, clk_out, ogain, pad2;       /* (LXT3; OUTPUT: 0 before; pad2: KEY VELOCITY on the SMK-37) */
     ccmap_t map[NMAP];
 } set_rec_t;
 static ccmap_t ccmap[NMAP];
@@ -497,7 +569,11 @@ typedef char kit9_fits[sizeof(kit_rec_t) == sizeof(kit8_t) + 16u ? 1 : -1];
 #define PBLOB (SLOT_SZ - 16u - (uint32_t)sizeof(kit_rec_t))
 #define PBLOB9 (0x5000u - 16u - (uint32_t)sizeof(kit_rec_t))
 typedef struct { uint32_t magic, size, sum; uint16_t blen, pad; kit_rec_t k; uint8_t blob[PBLOB]; } proj_t;
+#if BOARD_SMK37
+typedef char proj_fits[sizeof(proj_t) == SLOT_SZ && ST_PROJ(NSLOT) == ST_END ? 1 : -1];   /* (no layout 1/2 store here) */
+#else
 typedef char proj_fits[sizeof(proj_t) == SLOT_SZ && ST_PROJ(NSLOT) <= ST_END && ST_L2(NSLOT_L2) <= ST_END ? 1 : -1];
+#endif
 static proj_t proj_buf __attribute__((section(".pool")));
 static uint8_t stage[0x5000] __attribute__((section(".pool"), aligned(4)));   /* a patch as stored (any format): USB, moving */
 static pattern_t cv_pat __attribute__((section(".pool")));               /* a pattern on its way (converting, loading) */
@@ -531,6 +607,9 @@ static void settings_save(void)
     st.theme = song.theme; st.midi_ch = song.midi_ch; st.click = song.click; st.slot = ui.slot;
     st.qgrid = song.qgrid; st.qround = song.qround; st.layout = LAYOUT;
     st.clk_src = song.clk_src; st.clk_out = song.clk_out; st.ogain = song.ogain;
+#if BOARD_SMK37
+    st.pad2 = kvel_mode;
+#endif
     memcpy(st.map, ccmap, sizeof st.map);
     store_write(ST_SET, &st, sizeof st);
 }
@@ -1109,9 +1188,10 @@ static void store_scan(void)
     }
     if (io_store_read(ST_SET, &st, sizeof st) == 0 && (st.magic == MAGIC_SET || st.magic == MAGIC_SET2 || st.magic == MAGIC_SET1) &&
         (st.magic == MAGIC_SET1 || st.layout != LAYOUT)) {   /* a store of the formats before: moved, once */
-        if (st.magic == MAGIC_SET1 || st.layout < 2u)
+        if (!BOARD_SMK37 && (st.magic == MAGIC_SET1 || st.layout < 2u))   /* (the SMK-37 never had those layouts) */
             store_migrate();
-        store_migrate3();
+        if (!BOARD_SMK37)
+            store_migrate3();
         if (st.magic == MAGIC_SET1)
             st.qgrid = st.qround = 0;
         if (st.magic != MAGIC_SET) {
@@ -1137,6 +1217,9 @@ static void store_scan(void)
             song.clk_src = st.clk_src < CK_N ? st.clk_src : CK_INT;
             song.clk_out = st.clk_out & 1u;
             song.ogain = (uint8_t)(st.ogain <= 2u ? st.ogain : 0u);
+#if BOARD_SMK37
+            kvel_mode = (uint8_t)(st.pad2 < KV_N ? st.pad2 : KV_DYN);
+#endif
             for (i = 0; i < NMAP; i++) {
                 ccmap[i] = st.map[i];
                 if (ccmap[i].pid >= P_COUNT || ccmap[i].ch > 15u || ccmap[i].cc > 127u)
@@ -1663,6 +1746,9 @@ static int32_t pget(uint32_t id)
     case P_ALVL: return song.alvl;
     case P_ATGT: return song.atgt;
     case P_OGAIN: return song.ogain;
+#if BOARD_SMK37
+    case P_KVEL: return kvel_mode;
+#endif
     case P_EATK: return s->atk;
     case P_EREL: return s->rel;
     case P_EGATE: return s->gate;
@@ -1730,7 +1816,7 @@ static void pset(uint32_t id, int32_t v)
             fmt_u(m + 1, k + 1u);
             str_cat(m, " COPIED", sizeof m);
         } else if (!clip_pat_ok) {
-            str_cpy(m, "COPY ONE FIRST (K3)", sizeof m);
+            str_cpy(m, "COPY ONE FIRST (" KD3 ")", sizeof m);
         } else {
             if (k == song.pat)
                 undo_take();                     /* (undo keeps the pattern playing) */
@@ -1806,6 +1892,9 @@ static void pset(uint32_t id, int32_t v)
     case P_ALVL: song.alvl = (uint8_t)v; break;
     case P_ATGT: song.atgt = (int8_t)v; break;
     case P_OGAIN: song.ogain = (uint8_t)v; settings_save(); break;
+#if BOARD_SMK37
+    case P_KVEL: kvel_mode = (uint8_t)v; settings_save(); break;
+#endif
     case P_TSEL: song.sel = (uint8_t)v; if (ui.bar >= nbars(song.sel)) ui.bar = 0; ui.rot = 0; break;
     case P_TMUTE: song.mute = (uint8_t)((song.mute & ~(1u << t)) | ((uint32_t)v << t)); break;
     case P_TSOLO: song.solo = (uint8_t)((song.solo & ~(1u << t)) | ((uint32_t)v << t)); break;
@@ -2415,7 +2504,11 @@ static void white_key(uint32_t w, int down)
     if (ui.page != PG_SEQ && !ui.lockmode && !ui.shift) {   /* off SEQ (LIVE and every other page): the eight sounds at once,
                                                   * D4..G5 accented; REC + PLAY writes them */
         if (down) {
+#if BOARD_SMK37
+            ev_push(EV_HIT, w % 8u, w < 8u ? sx.kv : sx.kv | S_ACC);   /* (KEY VELOCITY; D4..G5 accented) */
+#else
             ev_push(EV_HIT, w % 8u, w < 8u ? ui.lvel : 127u | S_ACC);
+#endif
             if (ui.page == PG_VOICE || ui.page == PG_VOICE2 || ui.page == PG_SAMPLE || ui.page == PG_SAMPLE2 ||
                 ui.page == PG_SND || ui.page == PG_LFO1 || ui.page == PG_LFO2 || ui.page == PG_FXS || ui.page == PG_ENV)
                 sel_track((int32_t)(w % 8u));    /* (a sound's own pages: the sound played is the one shown) */
@@ -2524,6 +2617,9 @@ static int cc_ok(uint32_t id)                    /* a parameter a controller may
     case P_CLKSRC: case P_CLKOUT: case P_LEARN: case P_SROW: case P_SLEN: case P_SEND: case P_SPAT: case P_SREP:
     case P_NLEN: case P_NSPD: case P_NBPM: case P_NGO: case P_NKIT: case P_LSEL: case P_LDEL:
     case P_TSEL: case P_TCLR: case P_TALL: case P_PCLR:
+#if BOARD_SMK37
+    case P_KVEL:
+#endif
         return 0;
     }
     return 1;
@@ -2653,6 +2749,197 @@ static uint32_t batt_left(void)                  /* minutes left (0: not known y
     uint32_t dt = (fm1_ms - bt.t0) / 60000u, dp = bt.p0q - bt.pq;
     return bt.usb || dt < 5u || dp < 10u ? 0u : bt.pq * dt / dp + 1u;
 }
+#if BOARD_SMK37
+/* ------------------------------------------------------------ SMK-37 --- */
+/* The SMK-37's own controls (smk37-port.yaml): the 16 pads the steps of the selected sound in the bar shown (< >),
+ * KNOB BANK held SHIFT, the faders a mixer of the sounds by FADER BANK, the pitch wheel the selected sound's tune,
+ * the mod wheel the master filter, the outer keys the patterns. */
+
+static void smk_pad(uint32_t w, uint32_t vel)    /* pad w (1-8 top row = 0..7, 9-16 = 8..15) hit (vel) or let go (0) */
+{
+    uint32_t t = song.sel % NTRK, idx = ui.bar * 16u + w, b = 1u << w;
+    uint8_t *s;
+    if (ui.shift && vel) {                       /* SHIFT: pads 1-8 select sound 1-8 (silent), 9-16 mute sound 1-8 */
+        if (w < 8u) {
+            sel_track((int32_t)w);
+        } else {
+            song.mute ^= (uint8_t)(1u << (w - 8u));
+            ui_say((song.mute >> (w - 8u)) & 1u ? "MUTED" : "UNMUTED");
+        }
+        return;
+    }
+    if (ui.page == PG_SEQ && !ui.shift) {        /* SEQ: as the white keys (a step held + a knob: STEP EDIT) */
+        uint8_t was = idx < tlen(t) ? PAT->s[t][idx] : 0u;
+        white_key(w, vel != 0u);
+        if (vel && !was && idx < tlen(t) && PAT->s[t][idx] == 100u)
+            PAT->s[t][idx] = (uint8_t)vel;       /* (a new step takes the pad's velocity) */
+        return;
+    }
+    if (!vel) {                                  /* every other page: a tap sets a step, a tap on a set one clears it */
+        if ((sx.pheld & b) && !(sx.pnew & b) && idx < tlen(t) && PAT->s[t][idx]) {
+            undo_burst(0x600u + t);
+            PAT->s[t][idx] = 0;
+            PAT->x[t][idx] = PAT->r[t][idx] = 0;
+            lock_clear(plk[song.pat % NPAT], t, idx, 1);
+        }
+        sx.pheld &= (uint16_t)~b;
+        sx.pnew &= (uint16_t)~b;
+        return;
+    }
+    if (idx >= tlen(t)) {
+        ui_say("PAST THE LENGTH");
+        return;
+    }
+    s = &PAT->s[t][idx];
+    sx.pheld |= (uint16_t)b;
+    if (!*s) {
+        undo_burst(0x600u + t);
+        *s = (uint8_t)vel;
+        PAT->x[t][idx] = PAT->r[t][idx] = 0;
+        lock_clear(plk[song.pat % NPAT], t, idx, 1);
+        sx.pnew |= (uint16_t)b;
+    }
+}
+static void smk_say_pat(const char *what, uint32_t n)
+{
+    char m[24];
+    str_cpy(m, what, sizeof m);
+    fmt_u(m + str_len(m), n);
+    ui_say(m);
+}
+static void smk_outer(uint32_t k, uint32_t vel)  /* C3..E3: pattern 1..5 cued; G#5 / A5 the pattern before / after; A#5
+                                                  * CHAIN on / off; B5 SONG on / off; C6 FILL while held */
+{
+    int32_t p;
+    if (k == 36u) {
+        song.fill = vel != 0u;
+        return;
+    }
+    if (!vel)
+        return;
+    if (k < 5u) {
+        pset(P_PAT, (int32_t)k + 1);
+        smk_say_pat(song.playing ? "NEXT: PATTERN " : "PATTERN ", k + 1u);
+    } else if (k == 32u || k == 33u) {
+        p = pget(P_PAT) - 1 + (k == 33u ? 1 : NPAT - 1);
+        pset(P_PAT, p % NPAT + 1);
+        smk_say_pat(song.playing ? "NEXT: PATTERN " : "PATTERN ", (uint32_t)(p % NPAT) + 1u);
+    } else if (k == 34u) {
+        if (song.chain > 1u) {
+            sx.chain_last = song.chain;
+            pset(P_CHAIN, 1);
+            ui_say("CHAIN OFF");
+        } else {
+            pset(P_CHAIN, clamp(sx.chain_last, 2, NPAT));
+            smk_say_pat("CHAIN ", song.chain);
+        }
+    } else if (k == 35u) {
+        pset(P_SMODE, !song.smode);
+        ui_say(song.smode ? "SONG ON" : "SONG OFF");
+    }
+}
+static void smk_faders(void)                     /* fader i: sound fgrp * 4 + i, the bank's value; soft takeover */
+{
+    uint32_t i;
+    if (sx.fnew) {
+        sx.fnew = 0;
+        for (i = 0; i < 4u; i++)
+            sx.flast[i] = 0xFF;
+    }
+    for (i = 0; i < 4u; i++) {
+        uint32_t v = io_fader(i), t = sx.fgrp * 4u + i;
+        sound_t *s = &snd[t % NTRK];
+        char m[24];
+        if (v > 127u)
+            continue;                            /* (settling) */
+        if (sx.flast[i] == 0xFF || v == sx.flast[i]) {
+            if (sx.flast[i] == 0xFF)
+                sx.flast[i] = (uint8_t)v;        /* (a fader acts only once it moves: nothing jumps) */
+            continue;
+        }
+        sx.flast[i] = (uint8_t)v;
+        undo_burst(0xD00u + sx.fbank * 8u + t);
+        if (sx.fbank == FB_LEVEL) s->level = (uint8_t)v;
+        else if (sx.fbank == FB_PAN) s->pan = (int8_t)((int32_t)v - 64);
+        else if (sx.fbank == FB_DLY) s->dly = (uint8_t)v;
+        else s->rev = (uint8_t)v;
+        str_cpy(m, FB_NAME[sx.fbank], sizeof m);
+        str_cat(m, " ", sizeof m);
+        fmt_u(m + str_len(m), t + 1u);
+        str_cat(m, ": ", sizeof m);
+        if (sx.fbank == FB_PAN && v < 64u) { str_cat(m, "-", sizeof m); fmt_u(m + str_len(m), 64u - v); }
+        else fmt_u(m + str_len(m), sx.fbank == FB_PAN ? v - 64u : v);
+        ui_say(m);
+        ui.force = 1;
+    }
+}
+static void smk_input(void)
+{
+    uint32_t x = io_smk_pressed(), t = song.sel % NTRK;
+    int32_t ev;
+    if (x & SX_FBANK) {
+        char m[28];
+        if (ui.shift)
+            sx.fgrp ^= 1u;
+        else
+            sx.fbank = (uint8_t)((sx.fbank + 1u) % FB_N);
+        sx.fnew = 1;
+        str_cpy(m, "FADERS: ", sizeof m);
+        str_cat(m, FB_NAME[sx.fbank], sizeof m);
+        str_cat(m, sx.fgrp ? " 5-8" : " 1-4", sizeof m);
+        ui_say(m);
+    }
+    if ((x & SX_LEFT) && ui.bar > 0u)
+        ui.bar--;
+    if ((x & SX_RIGHT) && ui.bar + 1u < nbars(t))
+        ui.bar++;
+    if (x & (SX_LEFT | SX_RIGHT))
+        smk_say_pat("BAR ", ui.bar + 1u);
+    while ((ev = io_smk_event()) >= 0) {
+        uint32_t k = (uint32_t)ev >> 8, vel = (uint32_t)ev & 0xFFu;
+        if (k >= 0x40u)
+            smk_pad((k - 0x40u) & 15u, vel);
+        else
+            smk_outer(k, vel);
+    }
+    smk_faders();
+    {                                            /* the wheels: the selected sound's tune +-12 semitones, the master filter */
+        int32_t b = io_bend();
+        smk_wtrk = (uint8_t)t;
+        smk_wtune = (int16_t)(b * 12 * 16 / 8192);   /* (1/16 semitones) */
+        smk_wflt = (uint8_t)((io_modw() + 1u) / 2u); /* 0..64: the low-pass coming down */
+    }
+}
+static uint32_t smk_rgb(uint16_t c, uint32_t div)   /* an RGB565 colour as 0xRRGGBB, dimmed 1/div */
+{
+    uint32_t r = ((c >> 11) & 31u) << 3, g = ((c >> 5) & 63u) << 2, b = (c & 31u) << 3;
+    return (r / div) << 16 | (g / div) << 8 | b / div;
+}
+static void smk_leds(void)
+{
+    uint32_t p, t = song.sel % NTRK, ps = tpos(t), blink = (fm1_ms / 250u) & 1u;
+    io_smk_led(0, ui.shift);                     /* KNOB BANK: SHIFT */
+    io_smk_led(1, sx.fgrp);                      /* FADER BANK: lit on sounds 5-8 */
+    io_smk_led(2, ui.bar > 0u);
+    io_smk_led(3, ui.bar + 1u < nbars(t));
+    for (p = 0; p < 16u; p++) {
+        uint32_t c;
+        if (ui.shift) {                          /* the sounds (the selected one bright), their mutes */
+            if (p < 8u)
+                c = smk_rgb(TRK_COL[p], p == t ? 3u : 24u);
+            else
+                c = (song.mute >> (p - 8u)) & 1u ? (blink ? 0x200000u : 0x100000u) : smk_rgb(TRK_COL[p - 8u], 24u);
+        } else {
+            uint32_t idx = ui.bar * 16u + p;
+            uint8_t s = idx < tlen(t) ? PAT->s[t][idx] : 0u;
+            c = idx >= tlen(t) ? 0u : s ? smk_rgb(TRK_COL[t], s & S_ACC ? 2u : 4u) : smk_rgb(TRK_COL[t], 40u);
+            if (song.playing && idx == ps)
+                c = 0x303030u;                   /* the playhead */
+        }
+        io_pad_led(p, c);
+    }
+}
+#endif
 static void ui_input(void)
 {
     uint32_t p = io_pressed(), held = io_held(), keys = io_keys(), released = ui.held_prev & ~held, kd, ku, k, b;
@@ -2689,6 +2976,10 @@ static void ui_input(void)
     }
     if (!glo)
         ui.shift = 0;
+#if BOARD_SMK37
+    if (io_smk_held() & SX_KBANK)                /* KNOB BANK held: SHIFT (as GLO held) */
+        ui.shift = 1;
+#endif
     if (p) {
         static uint8_t seeded;
         if (!seeded) {                            /* the first press seeds the dice */
@@ -2814,9 +3105,15 @@ static void ui_input(void)
                 snap_on = 0;
             }
         } else {
+#if BOARD_SMK37
+            sx.kv = (uint8_t)kvel_of(io_key_vel(k));   /* (KEY VELOCITY: the hit's velocity) */
+#endif
             white_key(w, (kd & bit) != 0u);
         }
     }
+#if BOARD_SMK37
+    smk_input();
+#endif
     stepmode = (ui.page == PG_SEQ || ui.lockmode) && ui.page != PG_NR;
     /* the knobs (a knob turned while a step is held: STEP EDIT at once; P-LOCK: the step's lock) */
     if (stepmode && ui.wheld && !ui.shift && (e[EN_K1] | e[EN_K2] | e[EN_K3] | e[EN_K4])) {
@@ -2858,10 +3155,18 @@ static void ui_input(void)
         char m[28];
         uint32_t row = (uint32_t)(((int32_t)(ui.slot / 9u) + e[EN_SELECT] % 4 + 4) % 4);
         ui.slot = (uint8_t)(row * 9u + ui.slot % 9u);
+#if BOARD_SMK37                                  /* (32 slots: the last row has five) */
+        if (ui.slot >= NSLOT)
+            ui.slot = (uint8_t)(NSLOT - 1u);
+#endif
         str_cpy(m, "SLOTS ", sizeof m);
         fmt_u(m + str_len(m), row * 9u + 1u);
         str_cat(m, "-", sizeof m);
+#if BOARD_SMK37
+        fmt_u(m + str_len(m), row * 9u + 9u < NSLOT ? row * 9u + 9u : NSLOT);
+#else
         fmt_u(m + str_len(m), row * 9u + 9u);
+#endif
         ui_say(m);
     } else if (e[EN_SELECT]) {                   /* SELECT: the sound 1..8; SHIFT: the pattern */
         if (ui.shift) pset(P_PAT, pget(P_PAT) + e[EN_SELECT]);
@@ -3004,6 +3309,9 @@ static void ui_leds(void)
         }
         io_led_key(k, on);
     }
+#if BOARD_SMK37
+    smk_leds();
+#endif
 }
 
 /* ------------------------------------------------------------ drawing --- */
@@ -3203,7 +3511,7 @@ static void g_sample(void)                       /* SAMPLE LAYER: the transient'
     char b[28];
     if (s->smp < TR_SMP0) {
         cv_text_in(3, 40, GW, &AF_M, s->smp == TR_SNAP ? "SNAP: A PITCH SNAP" : "NO SAMPLE LAYER", T_MID, T_SURF);
-        cv_text_in(3, 70, GW, &AF_S, s->smp == TR_SNAP ? "LEVEL = AMOUNT, PITCH = SPEED" : "KNOB 1: CHOOSE ONE", T_DIM, T_SURF);
+        cv_text_in(3, 70, GW, &AF_S, s->smp == TR_SNAP ? "LEVEL = AMOUNT, PITCH = SPEED" : KNOB1 ": CHOOSE ONE", T_DIM, T_SURF);
         return;
     }
     tr = mach ? MACH_TRANS[song.sel % NTRK][(s->smp - TR_MACH0) % MACH_TRANS_N]
@@ -3302,7 +3610,7 @@ static void g_patterns(void)                     /* PATTERNS: 16, the one playin
         fmt_u(b, i + 1u);
         cv_text_in(x, y + CAP_IN(S, 38), 24, &AF_S, b, i == song.pat || i == song.pat_next ? T_INK : used ? T_TEXT : T_DIM, c);
     }
-    g_label(12, 106, "K3 COPIES, K4 PASTES IT", T_DIM);
+    g_label(12, 106, KD3 " COPIES, " KD4 " PASTES IT", T_DIM);
 }
 static void g_store(void)
 {
@@ -3326,8 +3634,8 @@ static void g_store(void)
     }
     g_label(12, 96, ui.swhat == SW_KIT ? "OCT+ SAVES THE KIT" : ui.swhat == SW_PAT ? "OCT+ SAVES THE PATTERNS" :
             "OCT+ SAVES KIT + PATTERNS", T_MID);
-    g_label(12, 109, ui.lwhat == SW_KIT ? "K4 / SHIFT+PRESETS: THE KIT" : ui.lwhat == SW_PAT ? "K4 / SHIFT+PRESETS: PATTERNS" :
-            "K4 / SHIFT+PRESETS: KIT + PAT", T_MID);
+    g_label(12, 109, ui.lwhat == SW_KIT ? KD4 " / SHIFT+PRESETS: THE KIT" : ui.lwhat == SW_PAT ? KD4 " / SHIFT+PRESETS: PATTERNS" :
+            KD4 " / SHIFT+PRESETS: KIT + PAT", T_MID);
 }
 static void g_live(void)                         /* LIVE: the eight pads (lit as they are hit), their accented row */
 {
@@ -3574,7 +3882,7 @@ static void g_learn(void)                        /* CC LEARN: every mapping, sev
     cc_pack();
     if (!n) {
         g_label(12, 20, "NO CONTROLLER MAPPED YET", T_TEXT);
-        g_label(12, 44, "K1 ON, TURN THE KNOB OF A PARAMETER", T_MID);
+        g_label(12, 44, KD1 " ON, TURN THE KNOB OF A PARAMETER", T_MID);
         g_label(12, 60, "(ANY PAGE), THEN MOVE A CONTROL ON", T_MID);
         g_label(12, 76, "YOUR CONTROLLER. UP TO 32.", T_MID);
         return;
@@ -3606,7 +3914,7 @@ static void g_learn(void)                        /* CC LEARN: every mapping, sev
     }
     str_cpy(b, "", sizeof b);
     fmt_u(b, n);
-    str_cat(b, n == 1u ? " MAPPING  K2 CHOOSES, K3 DELETES" : " MAPPINGS  K2 CHOOSES, K3 DELETES", sizeof b);
+    str_cat(b, n == 1u ? " MAPPING  " KD2 " CHOOSES, " KD3 " DELETES" : " MAPPINGS  " KD2 " CHOOSES, " KD3 " DELETES", sizeof b);
     g_label(12, 108, b, T_DIM);
 }
 static void g_song(void)                         /* SONG: its rows (pattern, repeats), the one shown, the one playing */
@@ -3693,7 +4001,7 @@ static void g_new(void)                          /* NEW PATCH: what a turn of KN
     str_cat(b, " BPM", sizeof b);
     g_label(12, 26, b, T_TEXT);
     g_label(12, 42, ui.nkit ? "THE KIT PLAYING NOW STAYS" : "THE FACTORY KIT (SOUNDS, FX)", T_TEXT);
-    g_label(12, 66, "KNOB 4 MAKES IT, PLAYBACK STOPS", T_ACCENT);
+    g_label(12, 66, KNOB4 " MAKES IT, PLAYBACK STOPS", T_ACCENT);
     g_label(12, 84, "NOT SAVED YET: STORE PAGE, OCT+", T_MID);
     g_label(12, 104, "SHIFT + F#3: UNDO", T_DIM);
 }
