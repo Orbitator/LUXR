@@ -54,19 +54,21 @@ jobs:
           exit 1
       - uses: actions/upload-artifact@v4
         with: { name: luxr-fwsc, path: build/luxr.fwsc }
-      - name: FM-1 unchanged by the SMK-37 port (app and loader byte-identical to main's)
+      - name: FM-1 unchanged by the SMK-37 port (app and loader byte-identical to the base's)
         if: github.ref != 'refs/heads/main'
-        env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1" }
+        # the base: main, with the shared features merged into this branch that main has not taken yet
+        # (feature/boot-last-patch; back to origin/main once that is in main)
+        env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1", FM1_BASE: "origin/feature/boot-last-patch" }
         shell: bash
         run: |
           set -e
           export JIELI_TOOLCHAIN=$HOME/.jieli/toolchain AC79_SDK=$HOME/fw-AC79_AIoT_SDK
-          git worktree add -q /tmp/base origin/main
+          git worktree add -q /tmp/base "$FM1_BASE"
           (cd /tmp/base && python3 tools/build.py --app lxr >/dev/null)
           for f in luxr.bin loader/ota.bin; do
             a=$(sha256sum /tmp/base/build/$f | cut -d' ' -f1); b=$(sha256sum build/$f | cut -d' ' -f1)
-            echo "$f main $a  branch $b"
-            if [ "$a" != "$b" ]; then echo "::error::FM-1 $f differs from main"; exit 1; fi
+            echo "$f base ($FM1_BASE) $a  branch $b"
+            if [ "$a" != "$b" ]; then echo "::error::FM-1 $f differs from $FM1_BASE"; exit 1; fi
           done
       - name: Firmware SMK-37 (Pro, Elite, MKE-P37)
         env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1" }

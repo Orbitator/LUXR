@@ -1439,6 +1439,8 @@ int main(int argc, char **argv)
               song.dly_div2 == 4u && pat[6].s[4][9] == 88u && X_COND(pat[6].x[4][9]) == 20u && R_SUB(pat[6].r[4][9]) == 4u &&
               song.bpm == 97u, "LXP6: kit, step, condition, substeps, tempo as they were");
     }
+    last_kit = last_pat = 0;                     /* (nothing marked: patch 1 at power-on, as before) */
+    settings_save();
     host_boot(34);
     {                                            /* a step set on SEQ is silent; LOAD on an empty slot: a new empty patch;
                                                   * SAVE twice: NEW PATCH (length, speed, tempo, kit) */
@@ -1503,6 +1505,8 @@ int main(int argc, char **argv)
         host_run(40, 0, 0);
         CHECK(!song.mute, "let go after the hold: still all on");
     }
+    last_kit = last_pat = 0;                     /* (not the NEW PATCH saved just above: patch 1, as before) */
+    settings_save();
     host_boot(36);
     {                                            /* the white keys on STORE, PATTERNS, SONG: no sounds, the page's choices */
         reset_count();
@@ -1845,6 +1849,32 @@ int main(int argc, char **argv)
         song.rev_pre = 0;
         proj_load(1, SW_ALL);
         CHECK(song.rev_pre == 64u, "the pre-delay saved with the kit");
+    }
+    host_boot(43);
+    {                                            /* power-on: the kit and the patterns loaded last (from two slots), written
+                                                  * once the loading has settled; NEW PATCH: nothing marked */
+        patch_new(16, 0, 120, 0);
+        snd[0].level = 11;
+        proj_save(20, SW_ALL);
+        snd[0].level = 22;
+        pat[0].s[0][5] = 77;
+        proj_save(21, SW_ALL);
+        proj_load(20, SW_KIT);
+        proj_load(21, SW_PAT);
+        CHECK(last_dirty != 0u, "a load: marked, not yet written");
+        host_run(3500, 0, 0);
+        CHECK(last_dirty == 0u, "3 s later: written");
+        host_boot(44);
+        CHECK(last_kit == 21u && last_pat == 22u && snd[0].level == 11u && pat[0].s[0][5] == 77u,
+              "power-on: kit of slot 21, patterns of slot 22 (%u %u, level %u)", last_kit, last_pat, snd[0].level);
+        proj_load(21, SW_ALL);
+        host_run(3500, 0, 0);
+        host_boot(45);
+        CHECK(snd[0].level == 22u && pat[0].s[0][5] == 77u && ui.loaded == 22u, "power-on: patch 22 (%u)", ui.loaded);
+        patch_new(16, 0, 120, 0);
+        host_run(3500, 0, 0);
+        host_boot(46);
+        CHECK(last_kit == 0u && last_pat == 0u && ui.loaded != 22u, "NEW PATCH: nothing marked, power-on as before");
     }
     host_boot(33);
     host_tap(B_SEQ);
