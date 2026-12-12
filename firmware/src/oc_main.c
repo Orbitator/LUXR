@@ -199,9 +199,11 @@ static void oc_banner(const char *a, const char *b)
 }
 static void hexs(char *b, uint32_t v)
 {
-    uint32_t i;
-    for (i = 0; i < 8u; i++)
-        b[i] = "0123456789ABCDEF"[(v >> (28u - 4u * i)) & 15u];
+    uint32_t i, d;
+    for (i = 0; i < 8u; i++) {                    /* (no digit table: XIP room for the second flash id) */
+        d = (v >> (28u - 4u * i)) & 15u;
+        b[i] = (char)(d < 10u ? '0' + d : 'A' - 10u + d);
+    }
     b[8] = 0;
 }
 static void fm1_fault(const fm1_crash_t *c)
