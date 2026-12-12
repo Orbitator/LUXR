@@ -2,9 +2,11 @@
 # Build LUXR (JieLi toolchain + AC79 SDK): build/luxr.fwsc as the artifact luxr-fwsc; from main also GitHub Pages:
 # the update page (web/make_luxr_admin.py) with luxr.fwsc next to it, loaded at once: https://<user>.github.io/LUXR/
 # (the sample layer is the Sonic Potions LXR's transient samples, whose licence is not the GPL: README.md).
+# The SMK-37 builds (SMK37.md): luxr-smk37.fwsc, -elite, -mke as the artifact luxr-smk37 with the install page;
+# from main also on Pages under /smk37/.
 name: build
 on:
-  push: { branches: [main, "feature/**"] }
+  push: { branches: [main, "feature/**", smk37] }
   workflow_dispatch:
 permissions: { contents: write, pages: write, id-token: write }
 concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
@@ -13,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }                   # (the FM-1 check below builds main as well)
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: Python and font tools
@@ -51,12 +54,40 @@ jobs:
           exit 1
       - uses: actions/upload-artifact@v4
         with: { name: luxr-fwsc, path: build/luxr.fwsc }
+      - name: FM-1 unchanged by the SMK-37 port (app and loader byte-identical to main's)
+        if: github.ref != 'refs/heads/main'
+        env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1" }
+        shell: bash
+        run: |
+          set -e
+          export JIELI_TOOLCHAIN=$HOME/.jieli/toolchain AC79_SDK=$HOME/fw-AC79_AIoT_SDK
+          git worktree add -q /tmp/base origin/main
+          (cd /tmp/base && python3 tools/build.py --app lxr >/dev/null)
+          for f in luxr.bin loader/ota.bin; do
+            a=$(sha256sum /tmp/base/build/$f | cut -d' ' -f1); b=$(sha256sum build/$f | cut -d' ' -f1)
+            echo "$f main $a  branch $b"
+            if [ "$a" != "$b" ]; then echo "::error::FM-1 $f differs from main"; exit 1; fi
+          done
+      - name: Firmware SMK-37 (Pro, Elite, MKE-P37)
+        env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1" }
+        shell: bash
+        run: |
+          set -o pipefail
+          export JIELI_TOOLCHAIN=$HOME/.jieli/toolchain AC79_SDK=$HOME/fw-AC79_AIoT_SDK
+          for m in pro elite mke; do python3 tools/build.py --app lxr --board smk37 --model $m 2>&1 | tee -a build-smk37.log; done
+          python3 web/make_luxr_smk37_install.py
+          mkdir -p smk37 && cp build/luxr-smk37*.fwsc smk37/ && cp build/web/luxr-smk37-install.html smk37/index.html
+          (cd smk37 && sha256sum *.fwsc > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with: { name: luxr-smk37, path: smk37 }
       - name: Update page with the firmware of this build
         if: github.ref == 'refs/heads/main'
         run: |
           python3 web/make_luxr_admin.py
           mkdir -p site && cp build/web/luxr-update.html site/index.html && cp build/luxr.fwsc web/luxr-help-map-en.jpg site/
+          cp -r smk37 site/smk37
           printf '{"date":"%s","commit":"%s","sha256":"%s"}\n' "$(date -u +%F\ %H:%M)" "$GITHUB_SHA" "$(sha256sum build/luxr.fwsc | cut -d' ' -f1)" > site/build.json
+          cp site/build.json site/smk37/build.json
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
         with: { path: site }

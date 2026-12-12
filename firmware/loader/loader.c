@@ -16,7 +16,7 @@
 #include "fm1_cc.h"                             /* BOARD_SMK37 */
 #if BOARD_SMK37
 #ifndef LDR_SMK_NUM
-#define LDR_SMK_NUM "_820"
+#define LDR_SMK_NUM "_870"                      /* (build.py: LUXR's identities are _87Y) */
 #endif
 #define FELUCCA_ID "ota-" SMK_MODEL LDR_SMK_NUM  /* (LUXR on the SMK-37: the model's name) */
 #else

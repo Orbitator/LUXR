@@ -4,10 +4,16 @@
 # [ONE CLICK: Felucca's build, pointed at oneclick.c and its own tables; identity FM-1_8XY.]
 """Build ONE CLICK: the app, the update loader and an installable .fwsc package.
 
-  tools/build.py [--release X.Y[-suffix]] [--app lxr]
+  tools/build.py [--release X.Y[-suffix]] [--app lxr] [--board fm1|smk37] [--model pro|elite|mke]
 
 --app lxr builds LUXR instead (firmware/src/lxrfm1.c, identity FM-1_87Y, luxr.fwsc): its sample layer
 needs the Sonic Potions LXR sources ($LXR_SRC, else cloned into build/ext/LXR), whose licence is not the GPL.
+
+--board smk37 (LUXR only; or BOARD=smk37) builds LUXR for the SMK-37 (same AC791N chip, another panel; SMK37.md):
+-DBOARD_SMK37=1 for the app and the loader, the SMK flash layout (fm1pkg_make.py), identity "SMK-37 Pro_87Y",
+build/luxr-smk37.fwsc. --model elite / mke (or MODEL=): the same build under the SMK-37 Elite's / MKE-P37's model
+name (identity, loader, update record), build/luxr-smk37-elite.fwsc / luxr-smk37-mke.fwsc. The FM-1 build gets no
+new flag (its binary unchanged).
 
 Outputs in build/: oneclick.bin (app), loader/ota.bin (update loader),
 oneclick.fwsc (package). A release build (--release X.Y) writes oneclick-X.Y.fwsc and a folder
@@ -57,6 +63,10 @@ PRODUCT = "FM-1_810"                # package identity; release builds are FM-1_
 VERSION = None                      # FELUCCA_VERSION for release builds (default: firmware/src/felucca.c)
 APP = "oneclick"                    # --app: the unit firmware/src/UNIT.c, the output names
 UNIT, NAME = "oneclick", "oneclick"
+BOARD = "fm1"                       # --board / $BOARD: fm1 (default) or smk37 (LUXR only)
+BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}   # the FM-1 build gets no new flag (byte-identical)
+MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}   # one hardware, three names
+SMK_DATA_FAMILY = "LUXR"            # the SMK store's owner tag (smk_store.c): another firmware's data is cleared
 
 
 def toolchain():
@@ -156,7 +166,7 @@ def ldr_wrap(image):
 def build_loader():
     LDR.mkdir(parents=True, exist_ok=True)
     src = FW / "loader"
-    flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src"]
+    flags = [*CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src"]
     tc_all(("cc", "-c", src / "crt0_ldr.S", "-o", LDR / "crt0_ldr.o"),
            ("cc", *flags, "-c", src / "loader.c", "-o", LDR / "loader.o"))
     elf = LDR / "loader.elf"
@@ -195,7 +205,9 @@ def ld_regions():
 
 
 def build_app():
-    flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
+    flags = [*CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
+    if BOARD == "smk37":
+        flags.append(f'-DSMK_DATA_FAMILY="{SMK_DATA_FAMILY}"')
     for flag in ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_OTA_RAMONLY", "FELUCCA_CDC",
                  "FELUCCA_UART", "FELUCCA_UAC", "FELUCCA_UAC_TONE", "FELUCCA_UAC_48K", "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_FM4",
                  "FELUCCA_CDC_DEFAULT", "FELUCCA_UAC_AS_FIRST"):
@@ -225,7 +237,14 @@ def build_app():
         tc("cc", *[f for f in flags if not f.startswith(("-I", "-D", "-W"))], "-c",
            OUT / "felucca_size.ll", "-o", OUT / "felucca.o")
     elf = OUT / "felucca.elf"
-    tc("pi32v2/bin/ld", "-T", FW / "app.ld", OUT / "crt0.o", OUT / "fm1_vec.o", OUT / "fm1_isr.o",
+    ld = FW / "app.ld"
+    if APP_SLOT != 0x8DFBC:          # another board's app slot (SMK-37): the same script, its XIP length
+        txt = ld.read_text()
+        if txt.count("LENGTH = 0x8DFBC") != 1:
+            raise SystemExit("app.ld: the XIP LENGTH line was not found")
+        ld = OUT / "app.ld"
+        ld.write_text(txt.replace("LENGTH = 0x8DFBC", f"LENGTH = {APP_SLOT:#X}".replace("0X", "0x")))
+    tc("pi32v2/bin/ld", "-T", ld, OUT / "crt0.o", OUT / "fm1_vec.o", OUT / "fm1_isr.o",
        OUT / "felucca.o", "-o", elf)
     for sect in ("text.bin", "data.bin", "ramtext.bin"):
         (OUT / sect).unlink(missing_ok=True)
@@ -342,17 +361,37 @@ def mmio_check():
 
 
 def main():
-    global PRODUCT, VERSION, APP, UNIT, NAME
+    global PRODUCT, VERSION, APP, UNIT, NAME, BOARD, APP_SLOT
     ap = argparse.ArgumentParser()
     ap.add_argument("--gen", action="store_true", help="only the generated headers (the host tests, the emulator)")
     ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY, version string vX.Y")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     ap.add_argument("--app", choices=("oneclick", "lxr"), default="oneclick",
                     help="oneclick (default) or lxr: LUXR, the drum machine with the LXR's transient samples")
+    ap.add_argument("--board", choices=("fm1", "smk37"), default=None,
+                    help="target board: fm1 (default) or smk37 (LUXR only; default: $BOARD, else fm1)")
+    ap.add_argument("--model", choices=sorted(MODELS), default=None,
+                    help="smk37: the model name, pro (default), elite or mke (default: $MODEL, else pro)")
     a = ap.parse_args()
     APP = a.app
     if APP == "lxr":
         UNIT, NAME, PRODUCT = "lxrfm1", "luxr", "FM-1_870"
+    BOARD = (a.board or os.environ.get("BOARD") or "fm1").lower().replace("-", "")
+    if BOARD not in BOARD_DEFS:
+        raise SystemExit(f"BOARD={BOARD}: use fm1 or smk37")
+    if BOARD == "smk37" and APP != "lxr":
+        raise SystemExit("--board smk37: only LUXR (--app lxr) is ported to the SMK-37")
+    model = (a.model or (os.environ.get("MODEL") if BOARD == "smk37" else None) or "pro").lower()
+    if model not in MODELS or (model != "pro" and BOARD != "smk37"):
+        raise SystemExit(f"MODEL={model}: pro, elite or mke, with BOARD=smk37")
+    fm1pkg_make.set_board(BOARD)
+    APP_SLOT = fm1pkg_make.APP_SLOT
+    prefix = "FM-1_87"
+    if BOARD == "smk37":            # identity: the model's name (fm1_cc.h SMK_MODEL), the loader's and the record's too
+        PRODUCT, prefix = MODELS[model] + "_870", MODELS[model] + "_87"
+        NAME = "luxr-smk37" + ("" if model == "pro" else "-" + model)
+        if model != "pro":
+            BOARD_DEFS[BOARD] = [*BOARD_DEFS[BOARD], f'-DSMK_MODEL="{MODELS[model]}"']
     if a.gen:
         generate()
         return
@@ -361,7 +400,7 @@ def main():
         m = re.fullmatch(r"(\d)\.(\d)(?:\.\d){0,2}(-[A-Za-z0-9]+)?", a.release)
         if not m:
             raise SystemExit(f"--release {a.release}: use X.Y, X.Y.Z, X.Y.Z.W or X.Y-suffix, one digit each")
-        PRODUCT = "FM-1_8" + (m[1] + m[2] if APP != "lxr" else "7" + m[2])   # (LUXR: FM-1_87Y)
+        PRODUCT = "FM-1_8" + m[1] + m[2] if APP != "lxr" else prefix + m[2]   # (LUXR: FM-1_87Y, SMK-37 Pro_87Y)
         VERSION = "v" + a.release.lower()      # e.g. v1.0, v1.1-rc1
         name = f"{NAME}-{a.release}.fwsc"
     fm1pkg_make.SDK = a.sdk
@@ -392,7 +431,7 @@ def main():
         shutil.copy(att, OUT / "ATTRIBUTION.txt")
     print(f"app      {OUT / (NAME + '.bin')}  {len(img)} B")
     print(f"loader   {LDR / 'ota.bin'}  {len(ota)} B")
-    print(f"package  {OUT / name}  {len(pkg)} B, identity {PRODUCT}")
+    print(f"package  {OUT / name}  {len(pkg)} B, identity {PRODUCT}, board {BOARD}")
     if a.release:                   # what a release carries: the package, the app and every licence they need
         rel = OUT / f"release-{a.release}"
         shutil.rmtree(rel, ignore_errors=True)

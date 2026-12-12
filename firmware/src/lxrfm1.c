@@ -31,7 +31,7 @@
 #include "fm1_cc.h"                    /* BOARD_SMK37 (tools/build.py --board smk37), SMK_MODEL */
 #ifndef FELUCCA_ID
 #if BOARD_SMK37
-#define FELUCCA_ID SMK_MODEL "_820"   /* package identity: the SMK-37 model's name (tools/build.py --model) */
+#define FELUCCA_ID SMK_MODEL "_870"   /* package identity: the SMK-37 model's name (tools/build.py --model) */
 #else
 #define FELUCCA_ID "FM-1_820"        /* package identity (tools/build.py --app lxr) */
 #endif

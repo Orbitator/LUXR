@@ -1,0 +1,327 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     LUXR for the SMK-37 (Pro, Elite, MKE-P37): the install page. The M-UPGRADE protocol over Web MIDI with Felucca's
+     installer code (web/vendor/fm1pkg.js, fm1ota.js, (C) 2026 Leo Kuroshita, GPL-3.0, with the SMK-37 model checks),
+     inlined by web/make_luxr_smk37_install.py -> build/web/luxr-smk37-install.html. A package installs only on its own
+     model; nothing is written before the owner confirms a verified full flash backup. -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LUXR SMK-37 installieren</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wght@400;600&family=Instrument+Sans:wght@400;600&display=swap">
+<style>
+:root {
+  --bg: #eceef1; --panel: #f9fafb; --ink: #1b1e24; --mute: #5d6472; --line: #d3d8df; --accent: #c77700; --on-accent: #1a1205;
+  --ok: #23824f; --warn: #b26a00; --err: #c0353f; --chip: #e2e6eb;
+  --display: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #111317; --panel: #191c21; --ink: #e7e9ee; --mute: #9aa1ae; --line: #2b3038;
+    --accent: #ffaa28; --ok: #4cc283; --warn: #f0b04a; --err: #ff6b74; --chip: #23272e; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #111317; --panel: #191c21; --ink: #e7e9ee; --mute: #9aa1ae; --line: #2b3038;
+  --accent: #ffaa28; --ok: #4cc283; --warn: #f0b04a; --err: #ff6b74; --chip: #23272e; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); }
+main { max-width: 760px; margin: 0 auto; display: grid; gap: 16px; padding-block: 28px 48px;
+       padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { margin: 0; font: 600 clamp(22px, 4.5vw, 30px)/1.1 var(--display); letter-spacing: -0.5px; }
+h1 span { color: var(--accent); }
+h2 { margin: 0; font: 600 14px/1.3 var(--display); letter-spacing: .6px; text-transform: uppercase; }
+h2 small { color: var(--mute); font: 400 12px var(--display); text-transform: none; letter-spacing: 0; margin-left: 8px; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--mute); }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: grid; gap: 12px; min-width: 0; }
+section.danger { border-color: color-mix(in srgb, var(--err) 45%, var(--line)); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button { font: 600 14px var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+         padding: 9px 16px; min-height: 42px; cursor: pointer; }
+button.go { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, input:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type=file] { font: 13px var(--body); color: var(--ink); max-width: 100%; }
+select { font: 13px var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px; max-width: 100%; }
+dl { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; }
+dt { color: var(--mute); }
+dd { margin: 0; font: 13px/1.6 var(--display); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.chip { display: inline-block; border-radius: 999px; padding: 1px 10px; font: 600 12px var(--display); background: var(--chip); }
+.chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.err { color: var(--err); }
+.status { font-weight: 600; min-height: 1.5em; }
+.status.ok { color: var(--ok); } .status.err { color: var(--err); } .status.warn { color: var(--warn); }
+progress { width: 100%; height: 8px; accent-color: var(--accent); }
+pre { margin: 0; font: 11.5px/1.5 var(--display); color: var(--mute); background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+      padding: 8px 10px; max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+ol, ul { margin: 0; padding-left: 22px; display: grid; gap: 6px; max-width: 68ch; }
+.hint { color: var(--mute); font-size: 13.5px; }
+label.check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; max-width: 68ch; }
+label.check input { margin-top: 4px; }
+details > summary { cursor: pointer; font-weight: 600; }
+.map { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; font: 12.5px/1.5 var(--display); }
+.map span { color: var(--mute); }
+@media (max-width: 560px) { dl, .map { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:8px">
+    <h1>LUXR <span>SMK-37</span></h1>
+    <p class="lede">Installiert LUXR auf dem SMK-37 Pro, SMK-37 Elite oder MKE-P37 über USB. Läuft in Chrome oder Edge auf diesem
+    Computer; die Dateien bleiben im Browser.</p>
+  </header>
+
+  <section class="danger" aria-labelledby="h-safe">
+    <h2 id="h-safe">0 · Vorher <small>Pflicht</small></h2>
+    <ul>
+      <li>Ein <b>vollständiges Flash-Backup</b> (1 MiB) des Geräts machen und prüfen, dass es sich zurückspielen lässt.</li>
+      <li>Netzteil bzw. geladener Akku, ein USB-<b>Datenkabel</b> direkt am Computer (kein Hub), alle anderen MIDI-Programme geschlossen.</li>
+      <li>Während des Schreibens das Kabel nicht ziehen und das Gerät nicht ausschalten.</li>
+    </ul>
+    <p class="hint">LUXR schreibt nur in eigene Bereiche: das Programm (bis 0x9CFFF), den Update-Zwischenspeicher und zwei Speicherfenster
+    für Einstellungen und 32 Patches. Die Werkskalibrierung von Tasten, Pads und Rädern, die Bluetooth-Kopplung, die Werksressourcen
+    und der Geräteschlüssel werden nie beschrieben; zusätzlich bleiben neben der Kalibrierung zwei Sektoren frei. Das prüft der
+    Flash-Treiber im Gerät bei jedem Schreibzugriff selbst.</p>
+    <label class="check"><input type="checkbox" id="bkOk"> <span>Ich habe ein vollständiges, geprüftes Flash-Backup dieses Geräts.</span></label>
+  </section>
+
+  <section aria-labelledby="h-dev">
+    <h2 id="h-dev">1 · Gerät</h2>
+    <div class="row"><button id="connect" class="go">Verbinden</button><span id="devState" class="chip">nicht verbunden</span></div>
+    <dl>
+      <dt>Modell</dt><dd id="iModel">–</dd>
+      <dt>Kennung</dt><dd id="iId">–</dd>
+      <dt>Firmware</dt><dd id="iFw">–</dd>
+      <dt>MIDI-Port</dt><dd id="iPort">–</dd>
+    </dl>
+    <details><summary>MIDI-Port wählen</summary>
+      <div class="row" style="margin-top:8px"><select id="portSel"><option value="">automatisch</option></select></div>
+    </details>
+  </section>
+
+  <section aria-labelledby="h-fw">
+    <h2 id="h-fw">2 · LUXR installieren</h2>
+    <p class="hint" id="pkgSrc">Paket für das eigene Modell wählen: <code>luxr-smk37.fwsc</code> (Pro), <code>luxr-smk37-elite.fwsc</code>
+    (Elite) oder <code>luxr-smk37-mke.fwsc</code> (MKE-P37). Ein Paket wird nur auf seinem eigenen Modell installiert.</p>
+    <input id="pkgFile" type="file" accept=".fwsc">
+    <dl><dt>Paket</dt><dd id="pkgName">–</dd><dt>Für</dt><dd id="pkgFor">–</dd></dl>
+    <div class="row"><button id="install" class="go" disabled>Installieren</button></div>
+    <progress id="bar" max="100" value="0"></progress>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <p class="hint">Patches und Einstellungen liegen außerhalb des Programmbereichs und bleiben bei späteren LUXR-Updates erhalten.
+    Beim ersten Start räumt LUXR die Daten der Original-Firmware in seinen eigenen Speicherfenstern ab.</p>
+  </section>
+
+  <section aria-labelledby="h-back">
+    <h2 id="h-back">3 · Zurück zur Original-Firmware</h2>
+    <p class="hint"><b>SMK-37 Pro:</b> die offizielle <code>SMK-37_Pro_016.fwsc</code> wählen; nur die unveränderte Datei wird angenommen
+    (SHA-256 geprüft). <b>Elite / MKE-P37:</b> das Update-Programm des Herstellers mit der Datei des eigenen Modells nutzen; LUXR meldet
+    sich unter dem Namen des Modells, darum nimmt es die Werksdatei an. Die Werkskalibrierung ist unberührt.</p>
+    <input id="stockFile" type="file" accept=".fwsc">
+    <p class="hint" id="stockState"></p>
+    <div class="row"><button id="stockGo" disabled>Original installieren</button></div>
+  </section>
+
+  <section aria-labelledby="h-help">
+    <h2 id="h-help">4 · Wenn etwas schiefgeht</h2>
+    <ol>
+      <li><b>Abbruch beim Schreiben:</b> Kabel neu stecken, Seite offen lassen, „Installieren“ erneut drücken: das Gerät wartet im
+      Update-Modus und die Seite setzt fort (nur mit dem Paket desselben Modells).</li>
+      <li><b>Startet nicht:</b> zweimal hintereinander in den ersten 30 s abgestürzt → das Gerät geht selbst in den Notfallmodus (UBOOT).
+      Ebenso <b>OCTAVE− und OCTAVE+ 5 s halten</b>. Dort nimmt das Hersteller-Programm die Werksdatei an.</li>
+      <li><b>Notfalls:</b> das Flash-Backup aus Schritt 0 zurückspielen.</li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="h-map">
+    <h2 id="h-map">Bedienung auf dem SMK-37 <small>Kurzfassung</small></h2>
+    <div class="map">
+      <div><span>Pads</span> die 16 Steps des gewählten Sounds</div>
+      <div><span>&lt; &gt;</span> Takt der Pads zurück / vor</div>
+      <div><span>KNOB BANK</span> gehalten = SHIFT</div>
+      <div><span>SHIFT + Pad 1–8 / 9–16</span> Sound wählen / stummschalten</div>
+      <div><span>Fader 1–4</span> Sounds 1–4 (SHIFT + FADER BANK: 5–8)</div>
+      <div><span>FADER BANK</span> Pegel → Pan → Delay → Reverb</div>
+      <div><span>Pitch-Rad</span> Stimmung des Sounds ±12</div>
+      <div><span>Mod-Rad</span> Master-Filter</div>
+      <div><span>C3–E3</span> Pattern 1–5</div>
+      <div><span>G#5 / A5</span> Pattern ◂ / ▸</div>
+      <div><span>A#5 / B5</span> Chain / Song an-aus</div>
+      <div><span>C6</span> Fill (halten)</div>
+      <div><span>K1</span> Master · <span>K2–K4</span> Select, Algorithm, Presets</div>
+      <div><span>K5–K8</span> die vier Regler am Bildschirm</div>
+      <div><span>PATCH · SHIFT</span> KEY VELO (Anschlag) auf K8</div>
+      <div><span>Tasten F3–G5</span> wie beim FM-1</div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-log">
+    <h2 id="h-log">Protokoll</h2>
+    <pre id="log" aria-live="off"></pre>
+  </section>
+</main>
+<script>
+"use strict";
+/*LIB*/
+const $ = (k) => document.getElementById(k);
+const MODELS = ["SMK-37 Pro", "SMK-37 Elite", "MKE-P37"];
+const PKG = { "SMK-37 Pro": "luxr-smk37.fwsc", "SMK-37 Elite": "luxr-smk37-elite.fwsc", "MKE-P37": "luxr-smk37-mke.fwsc" };
+const STOCK_SMK016_SHA256 = "2d98ce72530e71d617384963423820536f094501299e2cfec0a8d3c3fb6bcfb0";   /* the official SMK-37 Pro V016 */
+const isLuxr = (product) => new RegExp(`^(${MODELS.join("|")})_87\\d$`).test(product);
+const modelOf = (text) => text.replace(/^ota-/i, "").split("_")[0];
+const logEl = $("log");
+const log = (t) => { logEl.textContent += t + "\n"; logEl.scrollTop = logEl.scrollHeight; };
+const status = (t, cls = "") => { $("status").textContent = t; $("status").className = "status " + cls; };
+const ERR = {
+  denied: "MIDI (SysEx) wurde nicht erlaubt: in der Adressleiste die Website-Einstellungen öffnen, MIDI erlauben, erneut versuchen.",
+  nomidi: "Kein Web MIDI: die Seite in Chrome oder Edge öffnen.",
+  notfound: "Gerät nicht gefunden: Datenkabel prüfen, andere MIDI-Programme schließen, erneut versuchen.",
+  model: "Falsches Modell: das Paket gehört zu einem anderen Gerät. Nichts wurde geschrieben. ",
+  lost: "USB-Verbindung verloren: Kabel neu stecken und erneut „Installieren“.",
+  stopped: "Das Gerät hat aufgehört zu antworten: Kabel neu stecken und erneut „Installieren“.",
+  noloader: "Der Update-Lader meldet sich nicht: Kabel neu stecken und „Installieren“ (das Gerät bleibt im Update-Modus).",
+  noreturn: "Das Gerät kommt nicht zurück: aus- und wieder einschalten.",
+  mismatch: "Geschrieben, aber das Gerät meldet eine andere Kennung: ",
+  badreq: "Ungültige Anfrage vom Gerät: Paket und Gerät passen nicht zusammen.",
+};
+const explain = (e) => (e && e.code && ERR[e.code]) ? ERR[e.code] + (e.detail || "") : (e && e.message) || String(e);
+let access = null, pkg = null, stock = null, busy = false, dev = null;
+const ident = (id) => !id ? "–" : /^ota-/.test(id.text) ? `Update-Modus (${id.text})` : /_87\d$/.test(id.text) ? `LUXR (${id.text})`
+  : /_016$/.test(id.text) ? `Original (${id.text})` : /_9\d\d$/.test(id.text) ? `Felucca (${id.text})` : id.text;
+function lock(on) {
+  busy = on;
+  const ok = $("bkOk").checked;
+  $("install").disabled = on || !pkg || !ok;
+  $("stockGo").disabled = on || !stock || !ok;
+  $("connect").disabled = on; $("portSel").disabled = on;
+  ["pkgFile", "stockFile"].forEach((k) => $(k).disabled = on);
+}
+window.addEventListener("beforeunload", (e) => { if (busy) { e.preventDefault(); e.returnValue = "Es wird geschrieben."; } });
+async function midi() {
+  if (!navigator.requestMIDIAccess) throw Object.assign(new Error(""), { code: "nomidi" });
+  if (!access) {
+    try { access = await navigator.requestMIDIAccess({ sysex: true }); }
+    catch (_) { throw Object.assign(new Error(""), { code: "denied" }); }
+  }
+  const ins = [...access.inputs.values()], sel = $("portSel"), cur = sel.value;
+  sel.innerHTML = '<option value="">automatisch</option>' + ins.map((p) => `<option value="${p.id}">${p.name.replace(/[<&"]/g, "")}</option>`).join("");
+  sel.value = ins.some((p) => p.id === cur) ? cur : "";
+  if (!sel.value) return access;
+  const only = new Map([...access.inputs].filter(([id]) => id === sel.value));   /* (only the chosen port is probed) */
+  return { inputs: only, outputs: access.outputs };
+}
+async function connect() {
+  lock(true);
+  try {
+    if (dev) { dev.link.close(); dev = null; }
+    const up = new Updater(await midi(), log);
+    dev = await up.find();
+    if (!dev) throw Object.assign(new Error(""), { code: "notfound" });
+    const m = modelOf(dev.id.text);
+    $("iModel").textContent = MODELS.includes(m) ? m : `${m} (kein SMK-37)`;
+    $("iId").textContent = dev.id.text; $("iPort").textContent = dev.name; $("iFw").textContent = ident(dev.id);
+    $("devState").textContent = MODELS.includes(m) ? "verbunden" : "anderes Gerät";
+    $("devState").className = "chip " + (MODELS.includes(m) ? "ok" : "warn");
+    log("verbunden: " + dev.id.text + " @ " + dev.name);
+    if (MODELS.includes(m) && !pkg) loadNext(m);
+    if (pkg && !sameModel(m, modelOf(pkg.product))) status(`Achtung: das Paket ist für ${modelOf(pkg.product)}, das Gerät ist ${m}.`, "warn");
+    dev.link.close(); dev = null;
+  } catch (e) { $("devState").textContent = "nicht verbunden"; $("devState").className = "chip err"; status(explain(e), "err"); }
+  lock(false);
+}
+$("connect").onclick = connect;
+$("bkOk").onchange = () => lock(false);
+
+async function usePkg(bytes, name) {
+  const product = productOf(bytes);
+  if (!isLuxr(product)) throw new Error(`Kennung ${product}: kein LUXR-Paket für das SMK-37 (erwartet z. B. „SMK-37 Pro_870“).`);
+  pkg = { image: logicalImage(bytes), product, name };
+  $("pkgName").textContent = name; $("pkgFor").textContent = `${modelOf(product)} (${product})`;
+  status("Paket bereit.", "ok");
+  lock(false);
+}
+$("pkgFile").onchange = async (ev) => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  pkg = null; lock(false);
+  try { await usePkg(new Uint8Array(await f.arrayBuffer()), f.name); }
+  catch (e) { $("pkgName").textContent = "–"; $("pkgFor").textContent = "–"; status(explain(e), "err"); }
+};
+/* served by the GitHub build: the three packages of the same build lie next to the page; the connected model's is loaded */
+async function loadNext(model) {
+  if (!/^https?:$/.test(location.protocol)) return;
+  try {
+    const r = await fetch(PKG[model], { cache: "no-store" });
+    if (!r.ok) return;
+    const b = await fetch("build.json", { cache: "no-store" }).then((x) => x.ok ? x.json() : {}).catch(() => ({}));
+    await usePkg(new Uint8Array(await r.arrayBuffer()), PKG[model] + (b.date ? ` · Build ${b.date} (${String(b.commit || "").slice(0, 7)})` : ""));
+    $("pkgSrc").textContent = "Das Paket dieses Builds für das verbundene Modell ist geladen. Eine andere Datei kann trotzdem gewählt werden.";
+  } catch (_) { /* nothing next to the page */ }
+}
+
+let armed = 0;
+async function run(image, product, what) {
+  lock(true); $("bar").value = 0;
+  const writes = Math.ceil(image.length / 512);
+  try {
+    const up = new Updater(await midi(), log);
+    const step = (k, a) => {
+      if (k === "start") status("Gestartet: das Gerät prüft das Paket …");
+      if (k === "verify") $("bar").value = Math.min(5, a / 20);
+      if (k === "loader") status("Wechsel in den Update-Modus …");
+      if (k === "write") { status("Schreibe … nicht abziehen, nicht ausschalten"); $("bar").value = 5 + 93 * Math.min(1, a / writes); }
+      if (k === "reboot") status("Neustart …");
+      if (k === "done") $("bar").value = 100;
+      if (k !== "verify" && k !== "write") log(`${k} ${a ?? ""}`);
+    };
+    const ota = await up.find((id) => /^ota-/i.test(id.model));
+    if (ota) {
+      ota.link.close(); log("Update-Modus gefunden: setze fort (nur mit dem Paket desselben Modells)");
+      if (!(await up.resume(image, step, product))) throw Object.assign(new Error(""), { code: "stopped" });
+    } else {
+      await up.install(image, product, step);
+    }
+    status(`Fertig: das Gerät meldet ${product}.`, "ok");
+    $("bar").value = 100;
+    setTimeout(connect, 1500);
+  } catch (e) { status(explain(e), "err"); log(String(e.stack || e)); }
+  lock(false);
+}
+$("install").onclick = () => {
+  if (!pkg || busy || !$("bkOk").checked) return;
+  if (Date.now() - armed > 5000) {
+    armed = Date.now(); $("install").textContent = `Sicher? Für ${modelOf(pkg.product)} – nochmal drücken`;
+    setTimeout(() => $("install").textContent = "Installieren", 5000); return;
+  }
+  $("install").textContent = "Installieren";
+  run(pkg.image, pkg.product);
+};
+
+/* ---- 3: the official SMK-37 Pro V016 */
+$("stockFile").onchange = async (ev) => {
+  const f = ev.target.files[0];
+  stock = null; lock(false);
+  if (!f) return;
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    if (await sha256hex(bytes) !== STOCK_SMK016_SHA256) throw new Error("Das ist nicht die unveränderte offizielle SMK-37_Pro_016.fwsc (SHA-256 stimmt nicht).");
+    const product = productOf(bytes);
+    if (product !== "SMK-37 Pro_016") throw new Error(`Unerwartete Kennung ${product}.`);
+    stock = { image: logicalImage(bytes), product };
+    $("stockState").textContent = "Offizielle SMK-37 Pro V016 erkannt (SHA-256 stimmt).";
+  } catch (e) { $("stockState").textContent = explain(e); }
+  lock(false);
+};
+let stockArmed = 0;
+$("stockGo").onclick = () => {
+  if (!stock || busy || !$("bkOk").checked) return;
+  if (Date.now() - stockArmed > 5000) { stockArmed = Date.now(); $("stockGo").textContent = "Sicher? Nochmal drücken"; setTimeout(() => $("stockGo").textContent = "Original installieren", 5000); return; }
+  $("stockGo").textContent = "Original installieren";
+  run(stock.image, stock.product);
+};
+if (!navigator.requestMIDIAccess) status(ERR.nomidi, "err");
+lock(false);
+</script>
+</body>
+</html>
