@@ -7,8 +7,9 @@
 // 1. The patches (kits and patterns) over USB from a running LUXR: its frames 7D 'O' 'C' 40..47 (lx_ui.c
 //    proto_frame), a .luxr file ("LUXRBK01", the count, then each slot: its number, its length (4, LE), its bytes).
 //    Taken by the pages before every install and restored after it.
-// 2. The whole flash (1 MiB) as an image the owner reads in the chip's mask-ROM UBOOT mode (jl-uboot-tool, a USB
-//    mass-storage device: no browser may open it). The pages only check such a file: flashCheck().
+// 2. The whole flash (1 MiB), raw as the chip holds it (what jl-uboot-tool reads in UBOOT): from a running LUXR that
+//    knows frame 0x48 (lx_ui.c), lxFlash(); before that (the stock firmware, older LUXR) only in the chip's mask-ROM
+//    UBOOT mode, a USB mass-storage device no browser may open. Either image is checked by flashCheck().
 
 // LUXR's 7-bit packing (lx_ui.c pack7: a byte of high bits before each group of seven), not fm1ota.js's bit stream
 export function lxPack7(bytes) {
@@ -76,6 +77,34 @@ export async function lxRestore(link, bk, n = 256, progress = () => {}) {
     done++; progress(s);
   }
   return done;
+}
+// the whole flash, 256 bytes a request (frame 0x48 -> 0x49: 0, off (4), the bytes); null: this LUXR cannot (older)
+export async function lxFlash(link, progress = () => {}) {
+  const img = new Uint8Array(FLASH_SIZE);
+  for (let off = 0; off < FLASH_SIZE; off += 256) {
+    let r = null;
+    for (let t = 0; t < 3 && !(r && r.length >= 261 && lxr4(r, 1) === off); t++) r = await lxAsk(link, 0x48, [0, ...lx4(off)], off ? 1500 : 1000);
+    if (!r || r.length < 261 || lxr4(r, 1) !== off) {
+      if (!off) return null;
+      throw new Error(`Flash bei 0x${off.toString(16)}: keine Antwort`);
+    }
+    img.set(r.slice(5, 261), off);
+    if (!(off & 0x3FFF)) progress(off / FLASH_SIZE);
+  }
+  return img;
+}
+// does this LUXR read its flash out (frame 0x48)? One request at 0
+export async function lxCanFlash(link) {
+  const r = await lxAsk(link, 0x48, [0, 0, 0, 0, 0], 1000);
+  return !!(r && r.length >= 261);
+}
+// a full image as a file download (the browser's): name, the bytes
+export function saveFile(name, bytes) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 export function bkBytes(bk) {
   const parts = [..."LUXRBK01"].map((c) => c.charCodeAt(0)); parts.push(bk.slots.length);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The install pages' backups (web/luxr-backup.js): the patches against a model of LUXR's USB frames (lx_ui.c
 // proto_frame 0x40..0x47), the .luxr file, and the check of a full flash backup.
-import { lxPack7, lxUnpack7, lxInfo, lxBackup, lxRestore, bkBytes, bkParse, flashCheck, FLASH_SIZE } from "../web/luxr-backup.js";
+import { lxPack7, lxUnpack7, lxInfo, lxBackup, lxRestore, lxFlash, lxCanFlash, bkBytes, bkParse, flashCheck, FLASH_SIZE } from "../web/luxr-backup.js";
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log("FAIL: " + m); } };
 
@@ -13,8 +13,8 @@ ok(packed.length === 300 + Math.ceil(300 / 7), "pack7: a header byte per group o
 ok(lxUnpack7(packed).every((b, i) => b === raw[i]) && lxUnpack7(packed).length === 300, "pack7 round trip");
 
 // a LUXR device: NSLOT slots of SIZE bytes, some in use (lx_ui.c, as it answers)
-function device(nslot, size, used) {
-  const flash = used.map(() => null), slots = new Map();
+function device(nslot, size, used, flash = null) {
+  const slots = new Map();
   for (const s of used) slots.set(s, Uint8Array.from({ length: size }, (_, i) => (i * 7 + s * 13) & 255));
   const stage = new Uint8Array(size + 0x3000);
   const q = []; let waiter = null;
@@ -39,6 +39,10 @@ function device(nslot, size, used) {
         if (!code) stage.set(d.slice(5), off);
         return reply(0x45, [code]);
       }
+      case 0x48: {                                       // lx_ui.c: 256 raw bytes at off (no answer past the end)
+        if (!flash || d.length < 5 || off > FLASH_SIZE - 256) return;
+        return reply(0x49, [0, ...wr32(off), ...flash.slice(off, off + 256)]);
+      }
       case 0x46: {
         let code = 2;
         if (d.length >= 5 && slot < nslot && off === size) { slots.set(slot, stage.slice(0, size)); code = 0; }
@@ -51,7 +55,7 @@ function device(nslot, size, used) {
     drain: () => { q.length = 0; },
     read: async (ms) => { if (!q.length) await new Promise((r) => { waiter = r; setTimeout(r, Math.min(ms, 50)); }); return q.shift() || null; },
   };
-  return { link, slots, flash };
+  return { link, slots };
 }
 
 const fm1 = device(36, 8192, [0, 3, 35]);
@@ -72,6 +76,15 @@ const smk = device(32, 8192, []);
 const n = await lxRestore(smk.link, back, 32);
 ok(n === 2 && smk.slots.size === 2 && !smk.slots.has(35), "lxRestore: the slots the device has");
 ok([0, 3].every((s) => smk.slots.get(s).every((b, i) => b === fm1.slots.get(s)[i])), "lxRestore: the bytes written back");
+
+// the whole flash from a LUXR with frame 0x48; none from an older one
+const chip = Uint8Array.from({ length: FLASH_SIZE }, (_, i) => (i * 2654435761) >>> 24);
+const withFlash = device(32, 8192, [1], chip);
+ok(await lxCanFlash(withFlash.link), "lxCanFlash: a LUXR that reads its flash");
+const got = await lxFlash(withFlash.link);
+ok(got && got.length === FLASH_SIZE && got.every((b, i) => b === chip[i]), "lxFlash: the whole flash, byte for byte");
+ok(flashCheck(got, "smk37").errors.length === 0, "lxFlash: the image passes the check");
+ok(!(await lxCanFlash(fm1.link)) && (await lxFlash(fm1.link)) === null, "lxFlash: null from an older LUXR");
 
 // no LUXR (another firmware does not answer): no backup
 const mute = { send: () => true, drain: () => {}, read: async () => null };
