@@ -6,8 +6,8 @@ As ONE CLICK's page: luxr.fwsc of the same build lies next to it (GitHub Pages) 
 can still be picked. It accepts LUXR packages (FM-1_87x), names LUXR on the device and leaves out ONE CLICK's
 samples and info queries. Section 4 backs up the patches over USB (LUXR's frames 7D 'O' 'C' 40..47, lx_ui.c; the code in
 web/luxr-backup.js, shared with the SMK-37 page) to a .luxr file and restores one; an update backs them up before (and
-does not start when that fails) and restores them after, when the device can. It also checks a full flash backup (a
-1 MiB image read in UBOOT: no browser can read the flash itself). The official V15 and the emergency help stay as they are."""
+does not start when that fails) and restores them after, when the device can. With LUXR from this version (the slot read 0x42 of slot 255)
+it also reads the whole flash (1 MiB) and saves it, by hand and before every update; an image read in UBOOT is checked. The official V15 and the emergency help stay as they are."""
 import re, pathlib
 r = pathlib.Path(__file__).resolve().parent
 def strip(src):
@@ -21,13 +21,16 @@ BACKUP_HTML = """  <section aria-labelledby="h-bk">
     <p class="hint">Liest alle belegten Speicherplätze (Kit + 16 Patterns je Platz) über USB aus und speichert sie als
     <code>.luxr</code>-Datei; „Zurückspielen“ schreibt eine solche Datei zurück (auch Backups älterer LUXR-Versionen, sie werden
     umgewandelt). Geht mit LUXR ab der Version, die diese Seite mitbringt.</p>
-    <div class="row"><button id="bkSave" disabled>Backup herunterladen</button></div>
+    <p class="hint">„Vollbackup“ liest das ganze Flash (1 MiB: Programm, Einstellungen, Patches, Samples; etwa eine Minute) als
+    <code>.bin</code>-Datei aus. Als Ganzes zurückspielen lässt es sich nur im UBOOT-Modus (jl-uboot-tool:
+    <code>write 0 datei.bin</code>); es ist die Absicherung für den Notfall.</p>
+    <div class="row"><button id="bkSave" disabled>Backup herunterladen</button><button id="fullSave" disabled>Vollbackup herunterladen</button></div>
     <p class="hint" id="bkNote">Erst oben unter „1 · Gerät“ auf „Verbinden“ drücken.</p>
     <input id="bkFile" type="file" accept=".luxr">
     <div class="row"><button id="bkLoad" disabled>Backup zurückspielen</button></div>
     <label class="check"><input type="checkbox" id="bkAuto" checked> <span>Beim Installieren vorher ein Backup ziehen
-    (als Datei gespeichert) und es danach zurückspielen.</span></label>
-    <details><summary>Vollständiges Flash-Backup (optional)</summary>
+    (als Datei gespeichert) und es danach zurückspielen; dazu das Vollbackup, wenn das LUXR auf dem Gerät es kann.</span></label>
+    <details><summary>Flash-Backup ohne LUXR prüfen (optional)</summary>
       <p class="hint" style="margin-top:8px">Das ganze Flash (Programm, Einstellungen, Patches, Samples) lässt sich nur im
       Masken-ROM-Modus UBOOT des Chips lesen, als USB-Massenspeicher, den kein Browser öffnen darf; über MIDI liest das Gerät nur
       vom Computer. Mit <a href="https://github.com/kagaimiq/jl-uboot-tool" target="_blank" rel="noopener" style="color:inherit">jl-uboot-tool</a>:
@@ -51,6 +54,25 @@ function bkDownload(bk) {
   document.body.appendChild(a); a.click(); a.remove();
   status(`Backup: ${bk.slots.length} Patches gespeichert (${a.download}).`, "ok");
 }
+/* the whole flash from the running LUXR (0x42 of slot 255), checked, saved as a file; throws when it cannot */
+async function fullBackup(link) {
+  const t0 = Date.now();
+  const img = await lxFlash(link, (f) => { status(`Vollbackup: ${Math.round(f * 100)} % gelesen …`); $("bar").value = f * 100; });
+  if (!img) throw new Error("Diese LUXR-Version gibt ihr Flash nicht heraus.");
+  const { errors } = flashCheck(img, "fm1");
+  if (errors.length) throw new Error("Das gelesene Abbild ist nicht plausibel: " + errors.join(" "));
+  const name = stampName("fm1-flash-backup", "bin"), sha = await sha256hex(img);
+  saveFile(name, img); $("bar").value = 0;
+  log(`flash backup ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s, sha256 ${sha}`);
+  return name;
+}
+$("fullSave").onclick = async () => {
+  if (!dev || !lxDev || !lxDev.flash) return;
+  lock(true);
+  try { status(`Vollbackup gespeichert: ${await fullBackup(dev.link)}.`, "ok"); }
+  catch (e) { status("Vollbackup: " + e.message, "err"); $("bar").value = 0; }
+  lock(false);
+};
 $("bkSave").onclick = async () => {
   if (!dev || !lxDev) return;
   lock(true);
@@ -126,11 +148,12 @@ EDITS = [   # (what, replacement): each must occur exactly once
     ('/* ---- 2: the package */', BACKUP_JS + '/* ---- 2: the package */'),
     ('  $("smpRefresh").disabled = $("smpClear").disabled =',
      '  $("bkSave").disabled = on || !lxDev; $("bkLoad").disabled = on || !lxDev || !bkPicked;\n'
-     '  $("dumpFile").disabled = on;\n'
+     '  $("dumpFile").disabled = on; $("fullSave").disabled = on || !lxDev || !lxDev.flash;\n'
      '  $("smpRefresh").disabled = $("smpClear").disabled ='),
     ('    $("iStore").textContent = "–";\n',
      '    $("iStore").textContent = "–";\n'
      '    lxDev = /^FM-1_87/.test(dev.id.text) ? await lxInfo(dev.link).catch(() => null) : null;   /* (LUXR: its patches) */\n'
+     '    if (lxDev) lxDev.flash = await lxCanFlash(dev.link).catch(() => false);   /* (its flash: 0x42 of slot 255) */\n'
      '    if (lxDev) $("iStore").textContent = `${lxDev.ver}: ${lxDev.slots.length} von ${lxDev.n} Plätzen belegt`;\n'
      '    $("bkNote").textContent = lxDev ? `Bereit: ${lxDev.slots.length} belegte Plätze.` : /^FM-1_87/.test(dev.id.text) ?\n'
      '      "Die LUXR-Version auf dem Gerät kennt das Backup noch nicht: erst die Firmware installieren (Abschnitt 2), dann erneut „Verbinden“." :\n'
@@ -143,9 +166,11 @@ EDITS = [   # (what, replacement): each must occur exactly once
      'lock(true); $("bar").value = 0;\n'
      '  preBackup = null;\n'
      '  if (dev && lxDev && $("bkAuto").checked) {   /* (the patches first: saved as a file, restored afterwards) */\n'
-     '    try { status("Backup vor dem Update …"); preBackup = await lxBackup(dev.link, bkRead); if (preBackup) bkDownload(preBackup); }\n'
-     '    catch (e) {\n'
-     '      log("Backup: " + (e.stack || e));\n'
+     '    try {\n'
+     '      if (lxDev.flash) { status("Vollbackup vor dem Update …"); await fullBackup(dev.link); }\n'
+     '      status("Backup vor dem Update …"); preBackup = await lxBackup(dev.link, bkRead); if (preBackup) bkDownload(preBackup);\n'
+     '    } catch (e) {\n'
+     '      log("Backup: " + (e.stack || e)); $("bar").value = 0;\n'
      '      status("Das Backup vor dem Update ging nicht: " + e.message + ". Nichts wurde geschrieben; erneut versuchen oder das "\n'
      '        + "Häkchen „Beim Installieren vorher ein Backup ziehen“ entfernen.", "err");\n'
      '      lock(false); return;\n'
@@ -237,7 +262,23 @@ EN = [
     writes such a file back (backups of older LUXR versions too, they are converted). Works with LUXR from the version
     this page brings."""),
     (">Backup herunterladen<", ">Download backup<"),
-    ("Vollständiges Flash-Backup (optional)", "Full flash backup (optional)"),
+    ("Flash-Backup ohne LUXR prüfen (optional)", "Check a flash backup made without LUXR (optional)"),
+    ("""„Vollbackup“ liest das ganze Flash (1 MiB: Programm, Einstellungen, Patches, Samples; etwa eine Minute) als
+    <code>.bin</code>-Datei aus. Als Ganzes zurückspielen lässt es sich nur im UBOOT-Modus (jl-uboot-tool:
+    <code>write 0 datei.bin</code>); es ist die Absicherung für den Notfall.""",
+     """“Full backup” reads the whole flash (1 MiB: program, settings, patches, samples; about a minute) as a
+    <code>.bin</code> file. As a whole it can only be written back in UBOOT mode (jl-uboot-tool:
+    <code>write 0 file.bin</code>); it is the safety net for emergencies."""),
+    (">Vollbackup herunterladen<", ">Download full backup<"),
+    ("""(als Datei gespeichert) und es danach zurückspielen; dazu das Vollbackup, wenn das LUXR auf dem Gerät es kann.""",
+     """(saved as a file) and restore it afterwards; the full backup too, when the LUXR on the device can."""),
+    ("`Vollbackup: ${Math.round(f * 100)} % gelesen …`", "`Full backup: ${Math.round(f * 100)} % read …`"),
+    ('"Diese LUXR-Version gibt ihr Flash nicht heraus."', '"This LUXR version does not give out its flash."'),
+    ('"Das gelesene Abbild ist nicht plausibel: "', '"The image read is not plausible: "'),
+    ("`Vollbackup gespeichert: ${await fullBackup(dev.link)}.`", "`Full backup saved: ${await fullBackup(dev.link)}.`"),
+    ('"Vollbackup: " + e.message', '"Full backup: " + e.message'),
+    ('"Vollbackup vor dem Update …"', '"Full backup before the update …"'),
+    ("`Flash bei 0x${off.toString(16)}: keine Antwort`", "`flash at 0x${off.toString(16)}: no answer`"),
     ("""Das ganze Flash (Programm, Einstellungen, Patches, Samples) lässt sich nur im
       Masken-ROM-Modus UBOOT des Chips lesen, als USB-Massenspeicher, den kein Browser öffnen darf; über MIDI liest das Gerät nur
       vom Computer. Mit""",
@@ -265,8 +306,8 @@ EN = [
     ('"Häkchen „Beim Installieren vorher ein Backup ziehen“ entfernen."', '"“When installing, take a backup first”."'),
     (">Backup zurückspielen<", ">Restore backup<"),
     ("""Beim Installieren vorher ein Backup ziehen
-    (als Datei gespeichert) und es danach zurückspielen.""",
-     """When installing, take a backup first (saved as a file) and restore it afterwards."""),
+    """, """When installing, take a backup first
+    """),
     ("4 · Zurück zur Original-Firmware", "5 · Back to the original firmware"),
     ("Die offizielle FM-1.fwsc (V15) von", "Choose the official FM-1.fwsc (V15) from"),
     (" wählen. Akzeptiert wird nur die unveränderte Datei (SHA-256 geprüft). Was LUXR im Flash gespeichert hat, bleibt dort "

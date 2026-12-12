@@ -86,9 +86,10 @@ gelesen) und schreibt seine Besitzkennung. Die Werkskalibrierung liest LUXR nur 
 
 ## Installieren
 
-**Vorher:** ein vollständiges Flash-Backup (1 MiB) des Geräts machen, im UBOOT-Modus mit jl-uboot-tool
-(`read 0 0x100000 smk37-flash-backup.bin`); die Installationsseite prüft die Datei. Läuft schon LUXR, sichert die Seite
-vor jeder Installation zusätzlich die Patches als `.luxr`-Datei und spielt sie danach zurück. Netzteil bzw. Akku geladen,
+**Vorher:** ein vollständiges Flash-Backup (1 MiB) des Geräts. Läuft schon LUXR (ab der Version mit dem
+Flash-Lesebefehl (0x42, Platz 255)), liest die Installationsseite das ganze Flash selbst aus und speichert es vor jeder Installation,
+dazu die Patches als `.luxr`-Datei (nach dem Update zurückgespielt). Auf der Original-Firmware: im UBOOT-Modus mit
+jl-uboot-tool (`read 0 0x100000 smk37-flash-backup.bin`); die Installationsseite prüft die Datei. Netzteil bzw. Akku geladen,
 USB-Datenkabel direkt am Computer, andere MIDI-Programme schließen.
 
 - **Installationsseite:** **https://orbitator.github.io/LUXR/smk37/** in Chrome oder Edge öffnen (sobald der Port

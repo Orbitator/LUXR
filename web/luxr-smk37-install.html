@@ -3,9 +3,9 @@
      LUXR for the SMK-37 (Pro, Elite, MKE-P37): the install page. The M-UPGRADE protocol over Web MIDI with Felucca's
      installer code (web/vendor/fm1pkg.js, fm1ota.js, (C) 2026 Leo Kuroshita, GPL-3.0, with the SMK-37 model checks),
      inlined by web/make_luxr_smk37_install.py -> build/web/luxr-smk37-install.html. A package installs only on its own
-     model; nothing is written before the owner confirms a verified full flash backup (a 1 MiB image read in UBOOT,
-     checked here when picked: web/luxr-backup.js flashCheck). With LUXR running, its patches are saved as a .luxr file
-     before every install and restored after a LUXR install (lxBackup / lxRestore). -->
+     model; nothing is written without a full flash backup: with LUXR running (the slot read 0x42 of slot 255) the page reads the 1 MiB
+     itself and saves it before every install, otherwise the owner confirms one read in UBOOT (checked here when picked:
+     web/luxr-backup.js flashCheck). The patches are saved as a .luxr file too and restored after a LUXR install. -->
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -77,7 +77,8 @@ details > summary { cursor: pointer; font-weight: 600; }
   <section class="danger" aria-labelledby="h-safe">
     <h2 id="h-safe">0 · Vorher <small>Pflicht</small></h2>
     <ul>
-      <li>Ein <b>vollständiges Flash-Backup</b> (1 MiB) des Geräts machen und unten prüfen lassen.</li>
+      <li>Ein <b>vollständiges Flash-Backup</b> (1 MiB). Läuft schon LUXR, macht die Seite es selbst vor jeder Installation
+      (oder unter „Backup“ per Klick). Auf der Original-Firmware: mit jl-uboot-tool machen und unten prüfen lassen.</li>
       <li>Netzteil bzw. geladener Akku, ein USB-<b>Datenkabel</b> direkt am Computer (kein Hub), alle anderen MIDI-Programme geschlossen.</li>
       <li>Während des Schreibens das Kabel nicht ziehen und das Gerät nicht ausschalten.</li>
     </ul>
@@ -85,11 +86,11 @@ details > summary { cursor: pointer; font-weight: 600; }
     für Einstellungen und 32 Patches. Die Werkskalibrierung von Tasten, Pads und Rädern, die Bluetooth-Kopplung, die Werksressourcen
     und der Geräteschlüssel werden nie beschrieben; zusätzlich bleiben neben der Kalibrierung zwei Sektoren frei. Das prüft der
     Flash-Treiber im Gerät bei jedem Schreibzugriff selbst.</p>
-    <details><summary>So entsteht das vollständige Flash-Backup</summary>
+    <details><summary>Flash-Backup ohne LUXR (Original-Firmware)</summary>
       <ol style="margin-top:8px">
-        <li>Das ganze Flash (Programm, Einstellungen, Patches, Werkskalibrierung, Bluetooth-Kopplung, Geräteschlüssel) lässt sich nur
-        im Masken-ROM-Modus <b>UBOOT</b> des Chips lesen. Dort meldet sich das Gerät als USB-Massenspeicher, und den darf kein Browser
-        öffnen; über MIDI liest das Gerät nur vom Computer, nie umgekehrt. Darum macht diese Seite das Abbild nicht selbst, sie prüft es.</li>
+        <li>Die Original-Firmware gibt ihr Flash nicht über USB heraus; lesen lässt es sich dann nur im Masken-ROM-Modus <b>UBOOT</b>
+        des Chips. Dort meldet sich das Gerät als USB-Massenspeicher, und den darf kein Browser öffnen. Darum prüft die Seite dieses
+        Abbild nur.</li>
         <li>Mit <a href="https://github.com/kagaimiq/jl-uboot-tool" target="_blank" rel="noopener" style="color:inherit">jl-uboot-tool</a>
         (Python; UBOOT-Modus wie dort unter „How to enter UBOOT mode“ beschrieben):
         <code>read 0 0x100000 smk37-flash-backup.bin</code></li>
@@ -129,16 +130,17 @@ details > summary { cursor: pointer; font-weight: 600; }
   </section>
 
   <section aria-labelledby="h-bk">
-    <h2 id="h-bk">Patches sichern <small>Kits und Patterns</small></h2>
-    <p class="hint">Läuft schon LUXR, liest die Seite alle belegten Speicherplätze (Kit + 16 Patterns je Platz) über USB aus und speichert
-    sie als <code>.luxr</code>-Datei; „Zurückspielen“ schreibt eine solche Datei zurück (auch eine vom FM-1, soweit die Plätze reichen).
-    Die globalen Einstellungen (MIDI, CC-Zuordnung, Anschlag) sind nur im Flash-Backup.</p>
-    <div class="row"><button id="bkSave" disabled>Patches herunterladen</button></div>
+    <h2 id="h-bk">Backup <small>Flash und Patches</small></h2>
+    <p class="hint">Läuft schon LUXR, liest die Seite über USB das <b>ganze Flash</b> (1 MiB: Programm, Einstellungen, Patches,
+    Werkskalibrierung; etwa eine Minute) als <code>.bin</code>-Datei aus; zurückspielen lässt es sich als Ganzes nur im UBOOT-Modus
+    (jl-uboot-tool: <code>write 0 datei.bin</code>). Die <b>Patches</b> (Kit + 16 Patterns je Platz) speichert sie als
+    <code>.luxr</code>-Datei, die diese Seite zurückspielt (auch eine vom FM-1, soweit die Plätze reichen).</p>
+    <div class="row"><button id="fullSave" disabled>Vollbackup herunterladen</button><button id="bkSave" disabled>Patches herunterladen</button></div>
     <p class="hint" id="bkNote">Erst oben unter „1 · Gerät“ auf „Verbinden“ drücken.</p>
     <input id="bkFile" type="file" accept=".luxr" aria-label="Patch-Backup wählen">
     <div class="row"><button id="bkLoad" disabled>Patches zurückspielen</button></div>
-    <label class="check"><input type="checkbox" id="bkAuto" checked> <span>Vor jeder Installation die Patches sichern (als Datei
-    gespeichert) und nach einer LUXR-Installation zurückspielen.</span></label>
+    <label class="check"><input type="checkbox" id="bkAuto" checked> <span>Vor jeder Installation das Vollbackup und die Patches
+    sichern (als Dateien gespeichert) und die Patches nach einer LUXR-Installation zurückspielen.</span></label>
   </section>
 
   <section aria-labelledby="h-back">
@@ -217,14 +219,17 @@ const explain = (e) => (e && e.code && ERR[e.code]) ? ERR[e.code] + (e.detail ||
 let access = null, pkg = null, stock = null, busy = false, dev = null, lxDev = null, preBackup = null, bkPicked = null;
 const ident = (id) => !id ? "–" : /^ota-/.test(id.text) ? `Update-Modus (${id.text})` : /_87\d$/.test(id.text) ? `LUXR (${id.text})`
   : /_016$/.test(id.text) ? `Original (${id.text})` : /_9\d\d$/.test(id.text) ? `Felucca (${id.text})` : id.text;
+const autoFull = () => !!(lxDev && lxDev.flash && $("bkAuto").checked);   /* (the page takes the full backup itself) */
+const backupOk = () => $("bkOk").checked || autoFull();
 function lock(on) {
   busy = on;
-  const ok = $("bkOk").checked;
+  const ok = backupOk();
   $("install").disabled = on || !pkg || !ok;
   $("stockGo").disabled = on || !stock || !ok;
   $("connect").disabled = on; $("portSel").disabled = on;
   ["pkgFile", "stockFile", "dumpFile", "bkFile"].forEach((k) => $(k).disabled = on);
   $("bkSave").disabled = on || !lxDev; $("bkLoad").disabled = on || !lxDev || !bkPicked;
+  $("fullSave").disabled = on || !lxDev || !lxDev.flash;
 }
 window.addEventListener("beforeunload", (e) => { if (busy) { e.preventDefault(); e.returnValue = "Es wird geschrieben."; } });
 async function midi() {
@@ -256,7 +261,9 @@ async function connect() {
     if (MODELS.includes(m) && !pkg) loadNext(m);
     if (pkg && !sameModel(m, modelOf(pkg.product))) status(`Achtung: das Paket ist für ${modelOf(pkg.product)}, das Gerät ist ${m}.`, "warn");
     lxDev = isLuxr(dev.id.text) ? await lxInfo(dev.link).catch(() => null) : null;   /* (LUXR: its patches) */
-    $("bkNote").textContent = lxDev ? `Bereit: ${lxDev.ver}, ${lxDev.slots.length} von ${lxDev.n} Plätzen belegt.` :
+    if (lxDev) lxDev.flash = await lxCanFlash(dev.link).catch(() => false);          /* (and its flash: 0x42 of slot 255) */
+    $("bkNote").textContent = lxDev ? `Bereit: ${lxDev.ver}, ${lxDev.slots.length} von ${lxDev.n} Plätzen belegt.` +
+      (lxDev.flash ? " Das Vollbackup macht die Seite selbst." : " Diese LUXR-Version gibt ihr Flash noch nicht heraus: Vollbackup nach dem Update.") :
       isLuxr(dev.id.text) ? "Diese LUXR-Version kennt das Patch-Backup noch nicht: die Patches stecken nur im Flash-Backup." :
       /^ota-/i.test(dev.id.text) ? "Das Gerät ist im Update-Modus: erst die Installation abschließen." :
       "Auf dem Gerät läuft kein LUXR: es gibt keine LUXR-Patches zu sichern (das Flash-Backup enthält alles).";
@@ -266,6 +273,7 @@ async function connect() {
 }
 $("connect").onclick = connect;
 $("bkOk").onchange = () => lock(false);
+$("bkAuto").onchange = () => lock(false);
 
 /* ---- 0: the full flash backup, checked (web/luxr-backup.js flashCheck): a plausible image ticks the box */
 $("dumpFile").onchange = async (ev) => {
@@ -300,6 +308,30 @@ function bkDownload(bk) {
   log(`patch backup: ${bk.slots.length} slots -> ${a.download}`);
 }
 const bkProgress = (s) => status(`Patches: Platz ${s + 1} gelesen …`);
+/* the whole flash from the running LUXR, checked, saved as a file; throws when it cannot */
+async function fullBackup(link) {
+  const t0 = Date.now();
+  const img = await lxFlash(link, (f) => { status(`Vollbackup: ${Math.round(f * 100)} % gelesen …`); $("bar").value = f * 100; });
+  if (!img) throw new Error("Diese LUXR-Version gibt ihr Flash nicht heraus.");
+  const { errors, warnings } = flashCheck(img, "smk37");
+  if (errors.length) throw new Error("Das gelesene Abbild ist nicht plausibel: " + errors.join(" "));
+  const name = stampName("smk37-flash-backup", "bin"), sha = await sha256hex(img);
+  saveFile(name, img);
+  log(`flash backup ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s, sha256 ${sha}` + (warnings.length ? " (" + warnings.join(" ") + ")" : ""));
+  $("dumpState").textContent = `${name}: vom Gerät gelesen, 1 MiB, SHA-256 ${sha}` + (warnings.length ? ". Achtung: " + warnings.join(" ") : ".");
+  $("dumpState").className = "hint status " + (warnings.length ? "warn" : "ok");
+  $("bkOk").checked = true; $("bar").value = 0;
+  return name;
+}
+$("fullSave").onclick = async () => {
+  if (!lxDev || !lxDev.flash || busy) return;
+  lock(true);
+  let d = null;
+  try { d = await lxLink(); status(`Vollbackup gespeichert: ${await fullBackup(d.link)}.`, "ok"); }
+  catch (e) { status("Vollbackup: " + explain(e), "err"); }
+  if (d) d.link.close();
+  lock(false);
+};
 $("bkSave").onclick = async () => {
   if (!lxDev || busy) return;
   lock(true);
@@ -366,10 +398,14 @@ async function run(image, product, what) {
   preBackup = null;
   if (lxDev && $("bkAuto").checked) {   /* (the patches first, saved as a file; restored after a LUXR install) */
     let d = null;
-    try { status("Patches sichern vor dem Update …"); d = await lxLink(); preBackup = await lxBackup(d.link, bkProgress); if (preBackup) bkDownload(preBackup); }
-    catch (e) {
+    try {
+      d = await lxLink();
+      if (lxDev.flash) { status("Vollbackup vor dem Update …"); await fullBackup(d.link); }
+      status("Patches sichern vor dem Update …"); preBackup = await lxBackup(d.link, bkProgress); if (preBackup) bkDownload(preBackup);
+    } catch (e) {
       if (d) d.link.close();
-      status("Die Patches ließen sich nicht sichern: " + explain(e) + " Nichts wurde geschrieben; erneut versuchen oder das Häkchen bei „Patches sichern“ entfernen.", "err");
+      $("bar").value = 0;
+      status("Das Backup vor dem Update ging nicht: " + explain(e) + " Nichts wurde geschrieben; erneut versuchen oder das Häkchen bei „Vor jeder Installation …“ entfernen.", "err");
       lock(false); return;
     }
     if (d) d.link.close();
@@ -408,7 +444,7 @@ async function run(image, product, what) {
   lock(false);
 }
 $("install").onclick = () => {
-  if (!pkg || busy || !$("bkOk").checked) return;
+  if (!pkg || busy || !backupOk()) return;
   if (Date.now() - armed > 5000) {
     armed = Date.now(); $("install").textContent = `Sicher? Für ${modelOf(pkg.product)} – nochmal drücken`;
     setTimeout(() => $("install").textContent = "Installieren", 5000); return;
@@ -434,7 +470,7 @@ $("stockFile").onchange = async (ev) => {
 };
 let stockArmed = 0;
 $("stockGo").onclick = () => {
-  if (!stock || busy || !$("bkOk").checked) return;
+  if (!stock || busy || !backupOk()) return;
   if (Date.now() - stockArmed > 5000) { stockArmed = Date.now(); $("stockGo").textContent = "Sicher? Nochmal drücken"; setTimeout(() => $("stockGo").textContent = "Original installieren", 5000); return; }
   $("stockGo").textContent = "Original installieren";
   run(stock.image, stock.product);

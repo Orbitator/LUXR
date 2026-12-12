@@ -20,7 +20,8 @@ lib = "\n".join(strip((r / f).read_text()) for f in ("vendor/fm1pkg.js", "vendor
 html = (r / "luxr-smk37-install.html").read_text()
 assert html.count("/*LIB*/") == 1
 for need in ("class Updater", "sameModel", "function productOf", "function logicalImage", "function sha256hex",
-             "function flashCheck", "function lxBackup", "function lxRestore", "function bkParse"):
+             "function flashCheck", "function lxBackup", "function lxRestore", "function bkParse",
+             "function lxFlash", "function lxCanFlash"):
     assert need in lib, need
 out = r.parent / "build" / "web" / "luxr-smk37-install.html"
 out.parent.mkdir(parents=True, exist_ok=True)

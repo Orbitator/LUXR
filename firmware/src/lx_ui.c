@@ -437,16 +437,25 @@ static void undo_do(int redo)
 }
 
 static void fmt_u(char *b, uint32_t v);
+static void fmt_cat(char *b, uint32_t v)     /* v in decimal at b's end (one call: size) */
+{
+    fmt_u(b + str_len(b), v);
+}
 __attribute__((noinline)) static void say_u(const char *a, uint32_t v, const char *b, uint32_t w)   /* "a" v "b" w on the screen
                                                                                                       * (w 0: none) */
 {
     char m[28];
     str_cpy(m, a, sizeof m);
-    fmt_u(m + str_len(m), v);
+    fmt_cat(m, v);
     str_cat(m, b, sizeof m);
     if (w)
-        fmt_u(m + str_len(m), w);
+        fmt_cat(m, w);
     ui_say(m);
+}
+static void mute_flip(uint32_t t)   /* sound t muted / unmuted, said (one copy: size) */
+{
+    song.mute ^= (uint8_t)(1u << t);
+    ui_say((song.mute >> t) & 1u ? "MUTED" : "UNMUTED");
 }
 /* --------------------------------------------------------------- store --- */
 /* the store (OC_STORE_*, the area ONE CLICK and Felucca use too): settings at 0, fourteen patches of 20 KiB after it.
@@ -1858,20 +1867,17 @@ static void pset(uint32_t id, int32_t v)
     if (id == P_LDEL) {                          /* CC LEARN, KNOB 3: a turn deletes the entry shown */
         if (v != pget(id)) {
             uint32_t n = cc_count();
-            char m[28];
             if (!n) {
                 ui_say("NOTHING MAPPED");
                 return;
             }
             cc_pack();
-            str_cpy(m, "DELETED: CC", sizeof m);
-            fmt_u(m + str_len(m), ccmap[ui.lsel % NMAP].cc);
+            say_u("DELETED: CC", ccmap[ui.lsel % NMAP].cc, "", 0);
             memset(&ccmap[ui.lsel % NMAP], 0, sizeof ccmap[0]);
             cc_pack();
             if (ui.lsel && ui.lsel >= cc_count())
                 ui.lsel--;
             settings_save();
-            ui_say(m);
         }
         return;
     }
@@ -2109,7 +2115,7 @@ static void pformat(uint32_t id, char *val, const char **unit)
         static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         str_cpy(val, NN[v % 12], 16);
         if (v < 12) str_cat(val, "-", 16);
-        fmt_u(val + str_len(val), (uint32_t)(v < 12 ? 1 : v / 12 - 1));
+        fmt_cat(val, (uint32_t)(v < 12 ? 1 : v / 12 - 1));
         break;
     }
     case FM_CH: if (!v) str_cpy(val, "OFF", 16); else fmt_u(val, (uint32_t)v); break;
@@ -2120,7 +2126,7 @@ static void pformat(uint32_t id, char *val, const char **unit)
     case FM_TIME: {                              /* (to -60 dB) */
         uint32_t ms = TIME_MS[v & 127];
         if (ms < 1000u) { fmt_u(val, ms); *unit = "MS"; }
-        else { fmt_u(val, ms / 1000u); str_cat(val, ".", 16); fmt_u(val + str_len(val), ms / 100u % 10u); *unit = "S"; }
+        else { fmt_u(val, ms / 1000u); str_cat(val, ".", 16); fmt_cat(val, ms / 100u % 10u); *unit = "S"; }
         break;
     }
     case FM_PRE: if (!v) str_cpy(val, "OFF", 16); else { fmt_u(val, (uint32_t)v * 180u / 127u); *unit = "MS"; } break;
@@ -2129,7 +2135,7 @@ static void pformat(uint32_t id, char *val, const char **unit)
     case FM_CATK: {                              /* 0.5 .. 50 ms (as comp_block) */
         uint32_t t10 = 5u + (uint32_t)v * (uint32_t)v * 495u / 16129u;
         fmt_u(val, t10 / 10u);
-        if (t10 < 100u) { str_cat(val, ".", 16); fmt_u(val + str_len(val), t10 % 10u); }
+        if (t10 < 100u) { str_cat(val, ".", 16); fmt_cat(val, t10 % 10u); }
         *unit = "MS";
         break;
     }
@@ -2153,7 +2159,7 @@ static void pformat(uint32_t id, char *val, const char **unit)
         } else if (v > 16) {                     /* A:B */
             fmt_u(val, COND_A[(v - 17) % 14]);
             str_cat(val, ":", 16);
-            fmt_u(val + str_len(val), COND_B[(v - 17) % 14]);
+            fmt_cat(val, COND_B[(v - 17) % 14]);
         } else {
             fmt_u(val, (uint32_t)(v >= 16 ? 100 : v * 100 / 16));
             *unit = "%";
@@ -2277,7 +2283,7 @@ static void black_key(uint32_t b)
     }
     case BK_MUTE:
         if (ui.shift) { song.mute = 0; ui_say("ALL ON"); }
-        else { song.mute ^= (uint8_t)(1u << t); ui_say((song.mute >> t) & 1u ? "MUTED" : "UNMUTED"); }
+        else mute_flip(t);
         break;
     case BK_SOLO:
         if (ui.shift) { song.solo = 0; ui_say("SOLO OFF"); }
@@ -2759,8 +2765,7 @@ static void smk_pad(uint32_t w, uint32_t vel)    /* pad w (1-8 top row = 0..7, 9
         if (w < 8u) {
             sel_track((int32_t)w);
         } else {
-            song.mute ^= (uint8_t)(1u << (w - 8u));
-            ui_say((song.mute >> (w - 8u)) & 1u ? "MUTED" : "UNMUTED");
+            mute_flip(w - 8u);
         }
         return;
     }
@@ -2858,10 +2863,10 @@ static void smk_faders(void)                     /* fader i: sound fgrp * 4 + i,
         else s->rev = (uint8_t)v;
         str_cpy(m, FB_NAME[sx.fbank], sizeof m);
         str_cat(m, " ", sizeof m);
-        fmt_u(m + str_len(m), t + 1u);
+        fmt_cat(m, t + 1u);
         str_cat(m, ": ", sizeof m);
-        if (sx.fbank == FB_PAN && v < 64u) { str_cat(m, "-", sizeof m); fmt_u(m + str_len(m), 64u - v); }
-        else fmt_u(m + str_len(m), sx.fbank == FB_PAN ? v - 64u : v);
+        if (sx.fbank == FB_PAN && v < 64u) { str_cat(m, "-", sizeof m); fmt_cat(m, 64u - v); }
+        else fmt_cat(m, sx.fbank == FB_PAN ? v - 64u : v);
         ui_say(m);
         ui.force = 1;
     }
@@ -3332,12 +3337,12 @@ static void draw_head(int force)
         fmt_u(b + 1, song.pat + 1u);
         if (song.pat_next < NPAT) {
             str_cat(b, ">", sizeof b);
-            fmt_u(b + str_len(b), song.pat_next + 1u);
+            fmt_cat(b, song.pat_next + 1u);
         }
         str_cat(b, " B", sizeof b);
-        fmt_u(b + str_len(b), ui.bar + 1u);
+        fmt_cat(b, ui.bar + 1u);
         str_cat(b, "/", sizeof b);
-        fmt_u(b + str_len(b), nbars(t));
+        fmt_cat(b, nbars(t));
         if (mode)
             str_cpy(b, mode, sizeof b);
         cv_text_r(170, CAP_IN(S, H_HEAD), &AF_S, b, mode ? T_ACCENT : T_MID, T_BG);
@@ -3684,15 +3689,15 @@ static void g_info(void)                         /* SYSTEM: the version, the mem
 #endif
     cv_text_on(10, 6, &AF_M, b, T_THEME, T_SURF);
     str_cpy(b, "PATCHES ", sizeof b);
-    fmt_u(b + str_len(b), used);
+    fmt_cat(b, used);
     str_cat(b, " OF ", sizeof b);
-    fmt_u(b + str_len(b), NSLOT);
+    fmt_cat(b, NSLOT);
     str_cat(b, ", ", sizeof b);
-    fmt_u(b + str_len(b), (NSLOT - used) * (SLOT_SZ / 1024u));
+    fmt_cat(b, (NSLOT - used) * (SLOT_SZ / 1024u));
     str_cat(b, " KB FREE", sizeof b);
     g_label(10, 30, b, T_TEXT);
     str_cpy(b, "AUDIO LOAD ", sizeof b);
-    fmt_u(b + str_len(b), song.cpu_q8 * 100u / 256u);
+    fmt_cat(b, song.cpu_q8 * 100u / 256u);
     str_cat(b, " %", sizeof b);
     g_label(10, 44, b, T_TEXT);
     (void)bat;
@@ -3702,12 +3707,12 @@ static void g_info(void)                         /* SYSTEM: the version, the mem
         str_cpy(b, "BATTERY: USB, CHARGING", sizeof b);
     } else {                                     /* the charge, the voltage */
         str_cpy(b, "BATTERY ", sizeof b);
-        fmt_u(b + str_len(b), (bt.pq + 5u) / 10u);
+        fmt_cat(b, (bt.pq + 5u) / 10u);
         str_cat(b, " %  ", sizeof b);
-        fmt_u(b + str_len(b), bt.mv / 1000u);
+        fmt_cat(b, bt.mv / 1000u);
         str_cat(b, ".", sizeof b);
-        fmt_u(b + str_len(b), bt.mv / 100u % 10u);
-        fmt_u(b + str_len(b), bt.mv / 10u % 10u);
+        fmt_cat(b, bt.mv / 100u % 10u);
+        fmt_cat(b, bt.mv / 10u % 10u);
         str_cat(b, " V", sizeof b);
     }
     g_label(10, 58, b, bt.ok && !bt.usb && bt.pq <= 100u ? C_REC : T_TEXT);
@@ -3718,10 +3723,10 @@ static void g_info(void)                         /* SYSTEM: the version, the mem
         if (m) {
             str_cpy(b, "TIME LEFT ABOUT ", sizeof b);
             if (m >= 60u) {
-                fmt_u(b + str_len(b), m / 60u);
+                fmt_cat(b, m / 60u);
                 str_cat(b, " H ", sizeof b);
             }
-            fmt_u(b + str_len(b), m % 60u);
+            fmt_cat(b, m % 60u);
             str_cat(b, " MIN", sizeof b);
         } else {
             str_cpy(b, "TIME LEFT: MEASURING ...", sizeof b);
@@ -3736,11 +3741,11 @@ static void g_midi(void)                         /* MIDI: the clock, each sound'
     if (song.clk_src == CK_EXT) {
         int live = xc.seen && clk_now - (xc.seen & ~1u) < FS / 2u;
         str_cpy(b, live ? "CLOCK IN: " : "CLOCK IN: NONE", sizeof b);
-        if (live) { fmt_u(b + str_len(b), song.bpm); str_cat(b, " BPM", sizeof b); }
+        if (live) { fmt_cat(b, song.bpm); str_cat(b, " BPM", sizeof b); }
         g_label(10, 6, b, live ? T_TEXT : C_REC);
     } else {
         str_cpy(b, "CLOCK: INTERNAL ", sizeof b);
-        fmt_u(b + str_len(b), song.bpm);
+        fmt_cat(b, song.bpm);
         str_cat(b, " BPM", sizeof b);
         g_label(10, 6, b, T_TEXT);
     }
@@ -3749,7 +3754,7 @@ static void g_midi(void)                         /* MIDI: the clock, each sound'
         int32_t x = 10 + (int32_t)(i % 4u) * 56, yy = 38 + (int32_t)(i / 4u) * 14;
         str_cpy(b, TRK_SHORT[i], sizeof b);
         str_cat(b, " ", sizeof b);
-        if (snd[i].och) fmt_u(b + str_len(b), snd[i].och);
+        if (snd[i].och) fmt_cat(b, snd[i].och);
         else str_cat(b, "-", sizeof b);
         cv_text_on(x, yy, &AF_S, b, i == song.sel ? T_THEME : snd[i].och ? T_TEXT : T_DIM, T_SURF);
     }
@@ -3759,7 +3764,7 @@ static void g_midi(void)                         /* MIDI: the clock, each sound'
                 str_cpy(b, "CC", sizeof b);
                 fmt_u(b + 2, ccmap[i].cc);
                 str_cat(b, " CH", sizeof b);
-                fmt_u(b + str_len(b), ccmap[i].ch + 1u);
+                fmt_cat(b, ccmap[i].ch + 1u);
                 str_cat(b, "  ", sizeof b);
                 cc_name(b + str_len(b), ccmap[i].pid, ccmap[i].trk, sizeof b - str_len(b));
                 g_label(10, (int32_t)y, b, T_MID);
@@ -3883,7 +3888,7 @@ static void g_learn(void)                        /* CC LEARN: every mapping, sev
         str_cpy(b, "CC", sizeof b);
         fmt_u(b + 2, ccmap[k].cc);
         str_cat(b, " CH", sizeof b);
-        fmt_u(b + str_len(b), ccmap[k].ch + 1u);
+        fmt_cat(b, ccmap[k].ch + 1u);
         cv_text_on(32, y + 1, &AF_S, b, cur ? T_THEME : T_MID, bg);
         cc_name(b, ccmap[k].pid, ccmap[k].trk, sizeof b);
         cv_text_fit(104, y + CAP_IN(S, 12), &AF_S, b, cur ? T_TEXT : T_MID, bg, 116);
@@ -3921,9 +3926,9 @@ static void g_song(void)                         /* SONG: its rows (pattern, rep
         cv_text_on(90, y + 1, &AF_S, b, on ? T_ACCENT : T_MID, cur ? T_RAISE : T_SURF);
         if (on) {
             str_cpy(b, "PLAYING ", sizeof b);
-            fmt_u(b + str_len(b), song.srep + 1u);
+            fmt_cat(b, song.srep + 1u);
             str_cat(b, "/", sizeof b);
-            fmt_u(b + str_len(b), srows[k].rep ? srows[k].rep : 1u);
+            fmt_cat(b, srows[k].rep ? srows[k].rep : 1u);
             cv_text_on(140, y + 1, &AF_S, b, T_ACCENT, cur ? T_RAISE : T_SURF);
         }
     }
@@ -3978,7 +3983,7 @@ static void g_new(void)                          /* NEW PATCH: what a turn of KN
     str_cpy(b, "EVERY TRACK AT ", sizeof b);
     str_cat(b, N_SPEED[SPD_I(ui.nspd)], sizeof b);
     str_cat(b, ", ", sizeof b);
-    fmt_u(b + str_len(b), (uint32_t)pget(P_NBPM));
+    fmt_cat(b, (uint32_t)pget(P_NBPM));
     str_cat(b, " BPM", sizeof b);
     g_label(12, 26, b, T_TEXT);
     g_label(12, 42, ui.nkit ? "THE KIT PLAYING NOW STAYS" : "THE FACTORY KIT (SOUNDS, FX)", T_TEXT);
@@ -4240,7 +4245,7 @@ static void draw_uboot(int force)
         str_cpy(b, "UBOOT", sizeof b);
     else {
         str_cpy(b, "UPDATE MODE IN ", sizeof b);
-        fmt_u(b + str_len(b), ui.uboot);
+        fmt_cat(b, ui.uboot);
     }
     draw_text_box(0, 108, 240, &AF_M, b, T_ACCENT, 1);
 }
@@ -4254,10 +4259,10 @@ static void ui_draw(int force)
         if (sg != last || force) {
             last = sg;
             str_cpy(b, "RESTORING PATCH ", sizeof b);
-            fmt_u(b + str_len(b), ui.rs_slot + 1u);
+            fmt_cat(b, ui.rs_slot + 1u);
             if (ui.rs_done) {
                 str_cat(b, " (", sizeof b);
-                fmt_u(b + str_len(b), ui.rs_done);
+                fmt_cat(b, ui.rs_done);
                 str_cat(b, " DONE)", sizeof b);
             }
             boot_screen(pct, b);
@@ -4375,14 +4380,26 @@ static int proto_frame(const uint8_t *p, uint32_t n)
         m += (NSLOT + 7u) / 8u;
         proto_reply(0x41, px_raw, m);
         return 1;
-    case 0x42:                                   /* (a slot read: what flash has there, magic and all) */
-        if (k < 5u || slot >= NSLOT || off >= sizeof(proj_t))
+    case 0x42:                                   /* (a slot read: what flash has there, magic and all; px_raw[0..4] stay
+                                                  * slot and off as asked) */
+        if (k < 5u)
+            return 1;
+#ifdef LX_FLASH_READ
+        if (slot == 0xFFu) {                     /* slot 255: the whole flash (the pages' full backup), 256 bytes at off, raw */
+            m = 256u;
+            if (off > 0x100000u - 256u || LX_FLASH_READ(off, px_raw + 5, 256u))
+                return 1;
+            goto r43;
+        }
+#endif
+        if (slot >= NSLOT || off >= sizeof(proj_t))
             return 1;
         m = sizeof(proj_t) - off < 256u ? sizeof(proj_t) - off : 256u;
-        px_raw[0] = (uint8_t)slot;
-        wr32(px_raw + 1, off);
         if (io_store_read(ST_PROJ(slot) + off, px_raw + 5, m))
             m = 0;
+#ifdef LX_FLASH_READ
+    r43:
+#endif
         proto_reply(0x43, px_raw, 5u + m);
         return 1;
     case 0x44:
