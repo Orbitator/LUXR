@@ -437,6 +437,17 @@ static void undo_do(int redo)
 }
 
 static void fmt_u(char *b, uint32_t v);
+__attribute__((noinline)) static void say_u(const char *a, uint32_t v, const char *b, uint32_t w)   /* "a" v "b" w on the screen
+                                                                                                      * (w 0: none) */
+{
+    char m[28];
+    str_cpy(m, a, sizeof m);
+    fmt_u(m + str_len(m), v);
+    str_cat(m, b, sizeof m);
+    if (w)
+        fmt_u(m + str_len(m), w);
+    ui_say(m);
+}
 /* --------------------------------------------------------------- store --- */
 /* the store (OC_STORE_*, the area ONE CLICK and Felucca use too): settings at 0, fourteen patches of 20 KiB after it.
  * A patch is a kit (the eight sounds, tune, decay, the global FX) and its patterns (16 with their locks, tempo, swing,
@@ -489,7 +500,7 @@ typedef struct {
  * settings 3 s after the last change (a run of PRESETS turns writes once), or at once with anything else saved. */
 static uint8_t last_kit, last_pat;
 static uint32_t last_dirty;                      /* fm1_ms | 1 of the change not yet written; 0: written */
-static void last_set(uint32_t what, uint32_t slot1)   /* SW_ALL / SW_KIT / SW_PAT now from the slot slot1 - 1 (0: none) */
+__attribute__((noinline)) static void last_set(uint32_t what, uint32_t slot1)   /* SW_ALL / SW_KIT / SW_PAT now from the slot slot1 - 1 (0: none) */
 {
     uint8_t k = what != SW_PAT ? (uint8_t)slot1 : last_kit, p = what != SW_KIT ? (uint8_t)slot1 : last_pat;
     if (k != last_kit || p != last_pat) {
@@ -1351,16 +1362,10 @@ static void proj_save(uint32_t slot, uint32_t what)   /* SW_ALL, or the kit / th
     snap_base.solo = snap_on ? snap_bak.solo : song.solo;
     base_ok = 1;
     settings_save();
-    {
-        char m[28];
-        str_cpy(m, what == SW_KIT ? "KIT SAVED: " : what == SW_PAT ? "PATTERNS SAVED: " : "PATCH SAVED: ", sizeof m);
-        fmt_u(m + str_len(m), slot + 1u);
-        ui_say(m);
-    }
+    say_u(what == SW_KIT ? "KIT SAVED: " : what == SW_PAT ? "PATTERNS SAVED: " : "PATCH SAVED: ", slot + 1u, "", 0);
 }
 static int proj_load(uint32_t slot, uint32_t what)   /* SW_ALL: kit and patterns; SW_KIT / SW_PAT: one of them */
 {
-    char m[24];
     if (proj_read(slot)) {
         ui_say("EMPTY SLOT");
         return -1;
@@ -1380,9 +1385,7 @@ static int proj_load(uint32_t slot, uint32_t what)   /* SW_ALL: kit and patterns
     snap_base.solo = song.solo;
     ui.patch = (uint8_t)slot;
     ui.loaded = (uint8_t)(slot + 1u);
-    str_cpy(m, what == SW_PAT ? "PATTERNS " : what == SW_KIT ? "KIT " : "PATCH ", sizeof m);
-    fmt_u(m + str_len(m), slot + 1u);
-    ui_say(m);
+    say_u(what == SW_PAT ? "PATTERNS " : what == SW_KIT ? "KIT " : "PATCH ", slot + 1u, "", 0);
     return 0;
 }
 static void patch_turn(int32_t d, uint32_t what)   /* PRESETS: the next / previous patch in use, loaded */
@@ -2315,10 +2318,7 @@ static void black_key(uint32_t b)
             } while ((n < 1u || n > 6u || mk == song.mute) && ++tries < 32u);
             song.mute = (uint8_t)mk;
             song.solo = 0;
-            str_cpy(m, "RANDOM MUTE: ", sizeof m);
-            fmt_u(m + str_len(m), n);
-            str_cat(m, " OFF", sizeof m);
-            ui_say(m);
+            say_u("RANDOM MUTE: ", n, " OFF", 0);
         }
         break;
     case BK_COPY:
@@ -2407,9 +2407,7 @@ static void black_key(uint32_t b)
             ui.tap_sum = ui.tap_n < 4u ? ui.tap_sum + d : ui.tap_sum - ui.tap_sum / 4u + d;
             if (ui.tap_n < 4u) ui.tap_n++;
             song.bpm = (uint8_t)clamp((int32_t)(60000u * ui.tap_n / ui.tap_sum), 60, 200);
-            str_cpy(m, "TAP ", sizeof m);
-            fmt_u(m + 4, song.bpm);
-            ui_say(m);
+            say_u("TAP ", song.bpm, "", 0);
         } else {
             ui.tap_n = 0;
             ui.tap_sum = 0;
@@ -2422,7 +2420,6 @@ static void black_key(uint32_t b)
 /* the white keys on STORE, PATTERNS and SONG: no sounds there, the page's own choices */
 static void page_key(uint32_t w, int down)
 {
-    char m[28];
     if (ui.page == PG_TRK) {                     /* TRACKS: keys 1..8 the sound (then KNOB 2 / 3: its mute / solo), silent */
         if (down && w < NTRK) {
             sel_track((int32_t)w);
@@ -2439,10 +2436,7 @@ static void page_key(uint32_t w, int down)
             if (ui.used[w]) {
                 proj_load(w, ui.lwhat);
             } else {
-                str_cpy(m, "SLOT ", sizeof m);
-                fmt_u(m + str_len(m), w + 1u);
-                str_cat(m, " (EMPTY)", sizeof m);
-                ui_say(m);
+                say_u("SLOT ", w + 1u, " (EMPTY)", 0);
             }
         }
         return;
@@ -2467,11 +2461,7 @@ static void page_key(uint32_t w, int down)
                 song.pat = (uint8_t)lo;
                 song.pat_next = 0xFF;
             }
-            str_cpy(m, "CHAIN ", sizeof m);
-            fmt_u(m + str_len(m), lo + 1u);
-            str_cat(m, "-", sizeof m);
-            fmt_u(m + str_len(m), hi + 1u);
-            ui_say(m);
+            say_u("CHAIN ", lo + 1u, "-", hi + 1u);
             return;
         }
         ui.pkey = (uint8_t)(w + 1u);
@@ -2499,11 +2489,7 @@ static void page_key(uint32_t w, int down)
         ui.scur = song.slen;
         song.slen++;
         song.smode = 1;
-        str_cpy(m, "ROW ", sizeof m);
-        fmt_u(m + str_len(m), song.slen);
-        str_cat(m, ": P", sizeof m);
-        fmt_u(m + str_len(m), w + 1u);
-        ui_say(m);
+        say_u("ROW ", song.slen, ": P", w + 1u);
         return;
     }
     (void)w;                                     /* (NEW PATCH: the keys do nothing) */
@@ -3015,14 +3001,11 @@ static void ui_input(void)
     }
     if (ui.restoring && fm1_ms - ui.rs_t > 2500u) {   /* the restore is over (nothing for 2.5 s): the patch in, the GUI */
         uint32_t s0 = ui.used[ui.patch % NSLOT] ? ui.patch % NSLOT : 0u;
-        char m[28];
         ui.restoring = 0;
         if (ui.used[s0])
             proj_load(s0, SW_ALL);
         undo.n_undo = undo.n_redo = 0;
-        str_cpy(m, "PATCHES RESTORED: ", sizeof m);
-        fmt_u(m + str_len(m), ui.rs_done);
-        ui_say(m);
+        say_u("PATCHES RESTORED: ", ui.rs_done, "", 0);
         ui.force = 1;
         ui.logo = 0;
     }
@@ -3178,22 +3161,15 @@ static void ui_input(void)
         if (k < 2) { go_page(PG_MIX); ui.mixpan = (uint8_t)k; }
         else go_page(k == 2 ? PG_COMP : k == 3 ? PG_LIM : PG_OUT);
     } else if (e[EN_SELECT] && ui.page == PG_SAVE && !ui.shift) {   /* STORE: SELECT the row of nine (1-9 .. 28-36), the column kept */
-        char m[28];
         uint32_t row = (uint32_t)(((int32_t)(ui.slot / 9u) + e[EN_SELECT] % 4 + 4) % 4);
         ui.slot = (uint8_t)(row * 9u + ui.slot % 9u);
 #if BOARD_SMK37                                  /* (32 slots: the last row has five) */
         if (ui.slot >= NSLOT)
             ui.slot = (uint8_t)(NSLOT - 1u);
-#endif
-        str_cpy(m, "SLOTS ", sizeof m);
-        fmt_u(m + str_len(m), row * 9u + 1u);
-        str_cat(m, "-", sizeof m);
-#if BOARD_SMK37
-        fmt_u(m + str_len(m), row * 9u + 9u < NSLOT ? row * 9u + 9u : NSLOT);
+        say_u("SLOTS ", row * 9u + 1u, "-", row * 9u + 9u < NSLOT ? row * 9u + 9u : NSLOT);
 #else
-        fmt_u(m + str_len(m), row * 9u + 9u);
+        say_u("SLOTS ", row * 9u + 1u, "-", row * 9u + 9u);
 #endif
-        ui_say(m);
     } else if (e[EN_SELECT]) {                   /* SELECT: the sound 1..8; SHIFT: the pattern */
         if (ui.shift) pset(P_PAT, pget(P_PAT) + e[EN_SELECT]);
         else sel_track((int32_t)song.sel + e[EN_SELECT]);
@@ -3203,12 +3179,8 @@ static void ui_input(void)
         if (ui.shift) {
             patch_turn(e[EN_PRESET], ui.lwhat);
         } else {
-            char m[28];
             ui.slot = (uint8_t)(((int32_t)ui.slot + e[EN_PRESET] % (int32_t)NSLOT + (int32_t)NSLOT) % (int32_t)NSLOT);
-            str_cpy(m, "SLOT ", sizeof m);
-            fmt_u(m + str_len(m), ui.slot + 1u);
-            str_cat(m, ui.used[ui.slot] ? " (IN USE)" : " (EMPTY)", sizeof m);
-            ui_say(m);
+            say_u("SLOT ", ui.slot + 1u, ui.used[ui.slot] ? " (IN USE)" : " (EMPTY)", 0);
         }
     }
     for (k = 0; k < 4u; k++) {
@@ -4088,21 +4060,13 @@ static void boot_screen(uint32_t pct, const char *label);
 static void boot_restore(void)
 {
     uint32_t k = last_kit, p = last_pat;
-    char m[28];
-    if (!k && !p && ui.used[0])
+    if (!(k | p) && ui.used[0])
         k = p = 1u;
-    str_cpy(m, k || p ? "LOADING PATCH " : "FACTORY KIT", sizeof m);
-    if (k || p)
-        fmt_u(m + str_len(m), k ? k : p);
-    boot_screen(40, m);
-    if (k && k == p) {
-        proj_load(k - 1u, SW_ALL);
-    } else {
-        if (k)
-            proj_load(k - 1u, SW_KIT);
-        if (p)
-            proj_load(p - 1u, SW_PAT);
-    }
+    boot_screen(40, k | p ? "LOADING PATCH" : "FACTORY KIT");
+    if (k)
+        proj_load(k - 1u, k == p ? SW_ALL : SW_KIT);
+    if (p && p != k)
+        proj_load(p - 1u, SW_PAT);
     last_dirty = 0;                               /* (nothing new to write: what was marked is what came back) */
 }
 static void boot_screen(uint32_t pct, const char *label)
