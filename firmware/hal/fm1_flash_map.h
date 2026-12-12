@@ -16,7 +16,9 @@
  * ID: 0xeb6014"). The driver uses only generic SPI NOR commands (9F, 05/35, 06, 20, 02, 0B). */
 #define FL_JEDEC_OK(id) ((id) == 0xEB6014u || (id) == 0x856014u)
 #else
-#define FL_JEDEC_OK(id) ((id) == 0x856014u)
+/* FM-1: Puya P25Q80 0x856014; newer units (2026) UC25HQ80 0xB36014, 1 MiB (9F = B3 60 14 as in the HK25HQ80B
+ * datasheet), the same generic commands. Not yet read from a unit here (Felucca #320). */
+#define FL_JEDEC_OK(id) ((id) == 0x856014u || (id) == 0xB36014u)
 #endif
 
 #if BOARD_SMK37

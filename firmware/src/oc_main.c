@@ -199,9 +199,11 @@ static void oc_banner(const char *a, const char *b)
 }
 static void hexs(char *b, uint32_t v)
 {
-    uint32_t i;
-    for (i = 0; i < 8u; i++)
-        b[i] = "0123456789ABCDEF"[(v >> (28u - 4u * i)) & 15u];
+    uint32_t i, d;
+    for (i = 0; i < 8u; i++) {                    /* (no digit table: XIP room for the second flash id) */
+        d = (v >> (28u - 4u * i)) & 15u;
+        b[i] = (char)(d < 10u ? '0' + d : 'A' - 10u + d);
+    }
     b[8] = 0;
 }
 static void fm1_fault(const fm1_crash_t *c)
@@ -232,14 +234,10 @@ static void fm1_main(void)
 {
     uint32_t f;
     f = irq_save();
-#if BOARD_SMK37
     {
         uint32_t id = FL_FAR(fl_jedec_ram)();
-        flash_ok = FL_JEDEC_OK(id);               /* the SMK-37's 1 MiB part (fm1_flash_map.h) */
+        flash_ok = FL_JEDEC_OK(id);               /* a known 1 MiB part (fm1_flash_map.h; else no saves, no update from here) */
     }
-#else
-    flash_ok = FL_FAR(fl_jedec_ram)() == 0x856014u;   /* the expected 1 MiB part (else no update from here) */
-#endif
     irq_restore(f);
     if (flash_ok) {
         ota_boot_cleanup();                       /* the staging area an update left */

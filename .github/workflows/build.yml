@@ -54,11 +54,11 @@ jobs:
           exit 1
       - uses: actions/upload-artifact@v4
         with: { name: luxr-fwsc, path: build/luxr.fwsc }
-      - name: FM-1 unchanged by the SMK-37 port (app and loader byte-identical to the base's)
+      - name: FM-1 unchanged (app and loader byte-identical to the base's)
         if: github.ref != 'refs/heads/main'
-        # the base: main, with the shared features merged into this branch that main has not taken yet
-        # (feature/boot-last-patch with the FM-1 size fix bd5e2c2 on it; back to origin/main once that is in main)
-        env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1", FM1_BASE: "bd5e2c28c767a655adafd32b4fc43f0ad64b74a5" }
+        # the base: main. FM1_APP_CHANGED lists the FM-1 files a branch changes on purpose (named in its PR):
+        # their sizes are printed instead; empty it again after the merge.
+        env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1", FM1_BASE: "origin/main", FM1_APP_CHANGED: "luxr.bin" }
         shell: bash
         run: |
           set -e
@@ -68,6 +68,8 @@ jobs:
           for f in luxr.bin loader/ota.bin; do
             a=$(sha256sum /tmp/base/build/$f | cut -d' ' -f1); b=$(sha256sum build/$f | cut -d' ' -f1)
             echo "$f base ($FM1_BASE) $a  branch $b"
+            case " $FM1_APP_CHANGED " in *" $f "*)
+              echo "$f changed on purpose: $(stat -c%s /tmp/base/build/$f) -> $(stat -c%s build/$f) bytes"; continue;; esac
             if [ "$a" != "$b" ]; then echo "::error::FM-1 $f differs from $FM1_BASE"; exit 1; fi
           done
       - name: Firmware SMK-37 (Pro, Elite, MKE-P37)
