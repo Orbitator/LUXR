@@ -7,6 +7,8 @@ ONE CLICK (Felucca: Update über USB, UBOOT-Rettung, Display, Speicher), nur die
 Dieses Repository ist aus [ONE CLICK FM-1](https://github.com/Orbitator/oneclick-fm1) hervorgegangen; dessen Anleitung
 steht in [README-ONECLICK.md](README-ONECLICK.md) (dort auch die Plattform, der Emulator und die Companion-App).
 
+**Auch für das SMK-37** (Pro, Elite, MKE-P37: gleicher Chip, Pads als Steps, Fader, Räder): siehe [SMK37.md](SMK37.md).
+
 Status: **v0.1, auf dem Rechner getestet (tests/test_lx.c), noch nie auf einem FM-1 gelaufen.** Neu (Speicherformat
 LXP7): Parameter-Locks mit Motion-Rec, NUDGE (Microtiming), FILL, Tempo pro Spur, Songmodus, Master-Filter, MIDI-Clock
 In/Out, Notenausgabe pro Sound und CC-Learn – siehe [Performance und MIDI](#performance-und-midi).

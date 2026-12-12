@@ -76,7 +76,7 @@ jobs:
           export JIELI_TOOLCHAIN=$HOME/.jieli/toolchain AC79_SDK=$HOME/fw-AC79_AIoT_SDK
           for m in pro elite mke; do python3 tools/build.py --app lxr --board smk37 --model $m 2>&1 | tee -a build-smk37.log; done
           python3 web/make_luxr_smk37_install.py
-          mkdir -p smk37 && cp build/luxr-smk37*.fwsc smk37/ && cp build/web/luxr-smk37-install.html smk37/index.html
+          mkdir -p smk37 && cp build/luxr-smk37*.fwsc smk37/ && cp build/web/luxr-smk37-install.html smk37/index.html && cp web/luxr-smk37-demo.html smk37/demo.html
           (cd smk37 && sha256sum *.fwsc > SHA256SUMS && cat SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with: { name: luxr-smk37, path: smk37 }
