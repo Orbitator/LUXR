@@ -410,7 +410,22 @@ typedef struct {
     uint8_t theme, midi_ch, click, slot, qgrid, qround, layout, pad;
     uint8_t clk_src, clk_out, ogain, pad2;       /* (LXT3; OUTPUT: 0 before) */
     ccmap_t map[NMAP];
+    uint8_t lkit, lpat, lpad[2];                 /* the slots (+ 1) of the kit and the patterns loaded or saved last; 0: none.
+                                                  * (A record from before ends at map: the erased bytes after it read 0xFF, none.) */
 } set_rec_t;
+/* At power-on the kit and the patterns loaded (or saved) last come back. A load marks them; they are written with the
+ * settings 3 s after the last change (a run of PRESETS turns writes once), or at once with anything else saved. */
+static uint8_t last_kit, last_pat;
+static uint32_t last_dirty;                      /* fm1_ms | 1 of the change not yet written; 0: written */
+static void last_set(uint32_t what, uint32_t slot1)   /* SW_ALL / SW_KIT / SW_PAT now from the slot slot1 - 1 (0: none) */
+{
+    uint8_t k = what != SW_PAT ? (uint8_t)slot1 : last_kit, p = what != SW_KIT ? (uint8_t)slot1 : last_pat;
+    if (k != last_kit || p != last_pat) {
+        last_kit = k;
+        last_pat = p;
+        last_dirty = fm1_ms | 1u;
+    }
+}
 static ccmap_t ccmap[NMAP];
 static uint32_t cc_count(void)                   /* the entries in use (kept together from the start) */
 {
@@ -531,6 +546,8 @@ static void settings_save(void)
     st.theme = song.theme; st.midi_ch = song.midi_ch; st.click = song.click; st.slot = ui.slot;
     st.qgrid = song.qgrid; st.qround = song.qround; st.layout = LAYOUT;
     st.clk_src = song.clk_src; st.clk_out = song.clk_out; st.ogain = song.ogain;
+    st.lkit = last_kit; st.lpat = last_pat;
+    last_dirty = 0;
     memcpy(st.map, ccmap, sizeof st.map);
     store_write(ST_SET, &st, sizeof st);
 }
@@ -1103,6 +1120,8 @@ static void store_scan(void)
 {
     static set_rec_t st;
     uint32_t i;
+    last_kit = last_pat = 0;
+    last_dirty = 0;
     for (i = 0; i < NSLOT; i++) {
         uint32_t m = 0;
         ui.used[i] = io_store_read(ST_PROJ(i), &m, 4) == 0 && slot_magic(m);
@@ -1133,6 +1152,8 @@ static void store_scan(void)
         song.qgrid = st.qgrid < Q_N ? st.qgrid : Q_16;
         song.qround = st.qround & 1u;
         ui.slot = ui.patch = st.slot % NSLOT;
+        last_kit = st.lkit <= NSLOT ? st.lkit : 0u;
+        last_pat = st.lpat <= NSLOT ? st.lpat : 0u;
         if (st.magic == MAGIC_SET) {
             song.clk_src = st.clk_src < CK_N ? st.clk_src : CK_INT;
             song.clk_out = st.clk_out & 1u;
@@ -1239,6 +1260,7 @@ static void proj_save(uint32_t slot, uint32_t what)   /* SW_ALL, or the kit / th
     ui.used[slot % NSLOT] = 1;
     ui.slot = ui.patch = (uint8_t)slot;
     ui.loaded = (uint8_t)(slot + 1u);
+    last_set(had ? what : SW_ALL, slot + 1u);    /* (written just below with the settings) */
     snap_base.k = r->k;                          /* (the sound saved: what a snapshot let go returns to) */
     snap_base.mflt = snap_on ? snap_bak.mflt : song.mflt;
     snap_base.mres = snap_on ? snap_bak.mres : song.mres;
@@ -1270,6 +1292,7 @@ static int proj_load(uint32_t slot, uint32_t what)   /* SW_ALL: kit and patterns
     }
     if (what != SW_KIT)
         dec_blob(&proj_buf, 1);
+    last_set(what, slot + 1u);
     snap_base.mute = song.mute;                  /* (its mutes as loaded) */
     snap_base.solo = song.solo;
     ui.patch = (uint8_t)slot;
@@ -1509,6 +1532,7 @@ static void kit_factory(void)
 static void patch_new(uint32_t len, int32_t spd, uint32_t bpm, uint32_t keep)
 {
     uint32_t i, t;
+    last_set(keep ? SW_PAT : SW_ALL, 0);          /* (at power-on: no patterns; the kit only if it was not kept) */
     undo_take();
     seq_play(0);
     for (i = 0; i < NPAT; i++) {
@@ -2657,6 +2681,8 @@ static void ui_input(void)
 {
     uint32_t p = io_pressed(), held = io_held(), keys = io_keys(), released = ui.held_prev & ~held, kd, ku, k, b;
     int32_t e[NE], any = 0;
+    if (last_dirty && fm1_ms - last_dirty > 3000u)   /* the patch loaded last, written once the loading has settled */
+        settings_save();
     uint32_t glo = (held >> B_GLO) & 1u, stepmode;
     ui.held_prev = held;
     batt_tick();
@@ -3748,6 +3774,29 @@ static void draw_logo(int force)
 }
 /* the loading screen: the logo, a bar (pct 0..100), what is happening. At power-on (oc_main.c: until the patch is
  * loaded and the audio runs) and while an update page restores the patches (until they are all in and loaded). */
+static void boot_screen(uint32_t pct, const char *label);
+/* at power-on: the kit and the patterns loaded last (from one slot or two); nothing marked (a store from before, or
+ * NEW PATCH): patch 1 as before; a slot found empty: the factory kit / the demo pattern stay */
+static void boot_restore(void)
+{
+    uint32_t k = last_kit, p = last_pat;
+    char m[28];
+    if (!k && !p && ui.used[0])
+        k = p = 1u;
+    str_cpy(m, k || p ? "LOADING PATCH " : "FACTORY KIT", sizeof m);
+    if (k || p)
+        fmt_u(m + str_len(m), k ? k : p);
+    boot_screen(40, m);
+    if (k && k == p) {
+        proj_load(k - 1u, SW_ALL);
+    } else {
+        if (k)
+            proj_load(k - 1u, SW_KIT);
+        if (p)
+            proj_load(p - 1u, SW_PAT);
+    }
+    last_dirty = 0;                               /* (nothing new to write: what was marked is what came back) */
+}
 static void boot_screen(uint32_t pct, const char *label)
 {
     static uint32_t gen = 0xFFFFFFFFu;
@@ -4148,9 +4197,7 @@ static void ui_init(void)
     demo_pattern(&pat[0]);
     boot_screen(15, "READING THE STORE");
     store_scan();                                 /* the settings (theme, MIDI IN, metronome), the slots in use */
-    boot_screen(40, ui.used[0] ? "LOADING PATCH 1" : "FACTORY KIT");
-    if (ui.used[0])                               /* at power-on: patch 1, kit and patterns */
-        proj_load(0, SW_ALL);
+    boot_restore();
     boot_screen(65, "STARTING THE SOUND");
     palette_set(song.theme);
     undo.n_undo = undo.n_redo = 0;
