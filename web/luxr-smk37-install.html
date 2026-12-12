@@ -3,7 +3,7 @@
      LUXR for the SMK-37 (Pro, Elite, MKE-P37): the install page. The M-UPGRADE protocol over Web MIDI with Felucca's
      installer code (web/vendor/fm1pkg.js, fm1ota.js, (C) 2026 Leo Kuroshita, GPL-3.0, with the SMK-37 model checks),
      inlined by web/make_luxr_smk37_install.py -> build/web/luxr-smk37-install.html. A package installs only on its own
-     model; nothing is written without a full flash backup: with LUXR running (frame 0x48) the page reads the 1 MiB
+     model; nothing is written without a full flash backup: with LUXR running (the slot read 0x42 of slot 255) the page reads the 1 MiB
      itself and saves it before every install, otherwise the owner confirms one read in UBOOT (checked here when picked:
      web/luxr-backup.js flashCheck). The patches are saved as a .luxr file too and restored after a LUXR install. -->
 <html lang="de">
@@ -261,7 +261,7 @@ async function connect() {
     if (MODELS.includes(m) && !pkg) loadNext(m);
     if (pkg && !sameModel(m, modelOf(pkg.product))) status(`Achtung: das Paket ist für ${modelOf(pkg.product)}, das Gerät ist ${m}.`, "warn");
     lxDev = isLuxr(dev.id.text) ? await lxInfo(dev.link).catch(() => null) : null;   /* (LUXR: its patches) */
-    if (lxDev) lxDev.flash = await lxCanFlash(dev.link).catch(() => false);          /* (and its flash, from 0x48) */
+    if (lxDev) lxDev.flash = await lxCanFlash(dev.link).catch(() => false);          /* (and its flash: 0x42 of slot 255) */
     $("bkNote").textContent = lxDev ? `Bereit: ${lxDev.ver}, ${lxDev.slots.length} von ${lxDev.n} Plätzen belegt.` +
       (lxDev.flash ? " Das Vollbackup macht die Seite selbst." : " Diese LUXR-Version gibt ihr Flash noch nicht heraus: Vollbackup nach dem Update.") :
       isLuxr(dev.id.text) ? "Diese LUXR-Version kennt das Patch-Backup noch nicht: die Patches stecken nur im Flash-Backup." :

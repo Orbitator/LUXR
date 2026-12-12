@@ -30,6 +30,10 @@ function device(nslot, size, used, flash = null) {
         return reply(0x41, [..."LUXR0.9.0"].map((c) => c.charCodeAt(0)).concat([0, nslot, ...wr32(size), ...bits]));
       }
       case 0x42: {
+        if (slot === 255) {                               // lx_ui.c: the raw flash, 256 bytes at off (older LUXR: none)
+          if (!flash || d.length < 5 || off > FLASH_SIZE - 256) return;
+          return reply(0x43, [255, ...wr32(off), ...flash.slice(off, off + 256)]);
+        }
         if (d.length < 5 || slot >= nslot || off >= size) return;
         const m = Math.min(256, size - off), b = slots.get(slot) || new Uint8Array(size).fill(255);
         return reply(0x43, [slot, ...wr32(off), ...b.slice(off, off + m)]);
@@ -38,10 +42,6 @@ function device(nslot, size, used, flash = null) {
         const code = d.length >= 5 && off + d.length - 5 <= stage.length ? 0 : 2;
         if (!code) stage.set(d.slice(5), off);
         return reply(0x45, [code]);
-      }
-      case 0x48: {                                       // lx_ui.c: 256 raw bytes at off (no answer past the end)
-        if (!flash || d.length < 5 || off > FLASH_SIZE - 256) return;
-        return reply(0x49, [0, ...wr32(off), ...flash.slice(off, off + 256)]);
       }
       case 0x46: {
         let code = 2;
@@ -77,7 +77,7 @@ const n = await lxRestore(smk.link, back, 32);
 ok(n === 2 && smk.slots.size === 2 && !smk.slots.has(35), "lxRestore: the slots the device has");
 ok([0, 3].every((s) => smk.slots.get(s).every((b, i) => b === fm1.slots.get(s)[i])), "lxRestore: the bytes written back");
 
-// the whole flash from a LUXR with frame 0x48; none from an older one
+// the whole flash from a LUXR that reads slot 255; none from an older one
 const chip = Uint8Array.from({ length: FLASH_SIZE }, (_, i) => (i * 2654435761) >>> 24);
 const withFlash = device(32, 8192, [1], chip);
 ok(await lxCanFlash(withFlash.link), "lxCanFlash: a LUXR that reads its flash");

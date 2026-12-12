@@ -448,6 +448,11 @@ __attribute__((noinline)) static void say_u(const char *a, uint32_t v, const cha
         fmt_u(m + str_len(m), w);
     ui_say(m);
 }
+__attribute__((noinline)) static void mute_flip(uint32_t t)   /* sound t muted / unmuted, said (one copy: size) */
+{
+    song.mute ^= (uint8_t)(1u << t);
+    ui_say((song.mute >> t) & 1u ? "MUTED" : "UNMUTED");
+}
 /* --------------------------------------------------------------- store --- */
 /* the store (OC_STORE_*, the area ONE CLICK and Felucca use too): settings at 0, fourteen patches of 20 KiB after it.
  * A patch is a kit (the eight sounds, tune, decay, the global FX) and its patterns (16 with their locks, tempo, swing,
@@ -2277,7 +2282,7 @@ static void black_key(uint32_t b)
     }
     case BK_MUTE:
         if (ui.shift) { song.mute = 0; ui_say("ALL ON"); }
-        else { song.mute ^= (uint8_t)(1u << t); ui_say((song.mute >> t) & 1u ? "MUTED" : "UNMUTED"); }
+        else mute_flip(t);
         break;
     case BK_SOLO:
         if (ui.shift) { song.solo = 0; ui_say("SOLO OFF"); }
@@ -2759,8 +2764,7 @@ static void smk_pad(uint32_t w, uint32_t vel)    /* pad w (1-8 top row = 0..7, 9
         if (w < 8u) {
             sel_track((int32_t)w);
         } else {
-            song.mute ^= (uint8_t)(1u << (w - 8u));
-            ui_say((song.mute >> (w - 8u)) & 1u ? "MUTED" : "UNMUTED");
+            mute_flip(w - 8u);
         }
         return;
     }
@@ -4375,14 +4379,26 @@ static int proto_frame(const uint8_t *p, uint32_t n)
         m += (NSLOT + 7u) / 8u;
         proto_reply(0x41, px_raw, m);
         return 1;
-    case 0x42:                                   /* (a slot read: what flash has there, magic and all) */
-        if (k < 5u || slot >= NSLOT || off >= sizeof(proj_t))
+    case 0x42:                                   /* (a slot read: what flash has there, magic and all; px_raw[0..4] stay
+                                                  * slot and off as asked) */
+        if (k < 5u)
+            return 1;
+#ifdef LX_FLASH_READ
+        if (slot == 0xFFu) {                     /* slot 255: the whole flash (the pages' full backup), 256 bytes at off, raw */
+            m = 256u;
+            if (off > 0x100000u - 256u || LX_FLASH_READ(off, px_raw + 5, 256u))
+                return 1;
+            goto r43;
+        }
+#endif
+        if (slot >= NSLOT || off >= sizeof(proj_t))
             return 1;
         m = sizeof(proj_t) - off < 256u ? sizeof(proj_t) - off : 256u;
-        px_raw[0] = (uint8_t)slot;
-        wr32(px_raw + 1, off);
         if (io_store_read(ST_PROJ(slot) + off, px_raw + 5, m))
             m = 0;
+#ifdef LX_FLASH_READ
+    r43:
+#endif
         proto_reply(0x43, px_raw, 5u + m);
         return 1;
     case 0x44:
@@ -4412,14 +4428,6 @@ static int proto_frame(const uint8_t *p, uint32_t n)
         ui.rs_off = 0;
         ui.rs_t = fm1_ms;
         return 1;
-#ifdef LX_FLASH_READ                             /* (the device's raw flash read, lxrfm1.c; the hosts have none) */
-    case 0x48:                                   /* the whole flash read (the pages' full backup): 256 bytes at off, raw */
-        if (k < 5u || off > 0x100000u - 256u || LX_FLASH_READ(off, px_raw + 5, 256u))
-            return 1;
-        px_raw[0] = 0;
-        proto_reply(0x49, px_raw, 5u + 256u);   /* (px_raw[1..4]: off, as asked) */
-        return 1;
-#endif
     }
     return 0;
 }

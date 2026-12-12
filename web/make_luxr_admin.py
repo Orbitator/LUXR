@@ -6,7 +6,7 @@ As ONE CLICK's page: luxr.fwsc of the same build lies next to it (GitHub Pages) 
 can still be picked. It accepts LUXR packages (FM-1_87x), names LUXR on the device and leaves out ONE CLICK's
 samples and info queries. Section 4 backs up the patches over USB (LUXR's frames 7D 'O' 'C' 40..47, lx_ui.c; the code in
 web/luxr-backup.js, shared with the SMK-37 page) to a .luxr file and restores one; an update backs them up before (and
-does not start when that fails) and restores them after, when the device can. With LUXR from this version (frame 0x48)
+does not start when that fails) and restores them after, when the device can. With LUXR from this version (the slot read 0x42 of slot 255)
 it also reads the whole flash (1 MiB) and saves it, by hand and before every update; an image read in UBOOT is checked. The official V15 and the emergency help stay as they are."""
 import re, pathlib
 r = pathlib.Path(__file__).resolve().parent
@@ -54,7 +54,7 @@ function bkDownload(bk) {
   document.body.appendChild(a); a.click(); a.remove();
   status(`Backup: ${bk.slots.length} Patches gespeichert (${a.download}).`, "ok");
 }
-/* the whole flash from the running LUXR (0x48), checked, saved as a file; throws when it cannot */
+/* the whole flash from the running LUXR (0x42 of slot 255), checked, saved as a file; throws when it cannot */
 async function fullBackup(link) {
   const t0 = Date.now();
   const img = await lxFlash(link, (f) => { status(`Vollbackup: ${Math.round(f * 100)} % gelesen …`); $("bar").value = f * 100; });
@@ -153,7 +153,7 @@ EDITS = [   # (what, replacement): each must occur exactly once
     ('    $("iStore").textContent = "–";\n',
      '    $("iStore").textContent = "–";\n'
      '    lxDev = /^FM-1_87/.test(dev.id.text) ? await lxInfo(dev.link).catch(() => null) : null;   /* (LUXR: its patches) */\n'
-     '    if (lxDev) lxDev.flash = await lxCanFlash(dev.link).catch(() => false);   /* (its flash: frame 0x48) */\n'
+     '    if (lxDev) lxDev.flash = await lxCanFlash(dev.link).catch(() => false);   /* (its flash: 0x42 of slot 255) */\n'
      '    if (lxDev) $("iStore").textContent = `${lxDev.ver}: ${lxDev.slots.length} von ${lxDev.n} Plätzen belegt`;\n'
      '    $("bkNote").textContent = lxDev ? `Bereit: ${lxDev.slots.length} belegte Plätze.` : /^FM-1_87/.test(dev.id.text) ?\n'
      '      "Die LUXR-Version auf dem Gerät kennt das Backup noch nicht: erst die Firmware installieren (Abschnitt 2), dann erneut „Verbinden“." :\n'
