@@ -218,6 +218,8 @@ EN = [
     ('<html lang="de">', '<html lang="en">'),
     ("LUXR, die Drum-Machine-Firmware für den M-VAVE FM-1, per USB installieren.",
      "Install LUXR, the drum machine firmware for the M-VAVE FM-1, over USB."),
+    ("Für das SMK-37 (Pro, Elite, MKE-P37): <a href=\"smk37/\">SMK-37-Firmware</a> · <a href=\"smk37/demo.html\">Demo</a>.",
+     "For the SMK-37 (Pro, Elite, MKE-P37): <a href=\"smk37/\">SMK-37 firmware</a> · <a href=\"smk37/demo.html\">demo</a>."),
     ("Läuft in Chrome oder Edge auf diesem Computer; die Dateien bleiben im Browser.",
      "Runs in Chrome or Edge on this computer; the files stay in the browser."),
     ("1 · Gerät", "1 · Device"),
