@@ -56,9 +56,9 @@ jobs:
         with: { name: luxr-fwsc, path: build/luxr.fwsc }
       - name: FM-1 unchanged by the SMK-37 port (app and loader byte-identical to the base's)
         if: github.ref != 'refs/heads/main'
-        # the base: the last commit that changed the FM-1 on purpose (933d1c5: the flash read frame 0x48 for the
+        # the base: the last commit that changed the FM-1 on purpose (73e2ef1: the flash read frame 0x48 for the
         # pages' full backup); a later deliberate FM-1 change moves it to its own commit
-        env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1", FM1_BASE: "933d1c5f85a26620130e10b4c137ba3bacb34e17" }
+        env: { JIELI_DOCKER: "0", FELUCCA_SIZE: "1", FM1_BASE: "73e2ef1401498fd49f1c996aa2349cbd955086e4" }
         shell: bash
         run: |
           set -e
