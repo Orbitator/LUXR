@@ -143,7 +143,8 @@ EDITS = [   # (what, replacement): each must occur exactly once
     ("  </header>\n", "  </header>\n" + DONATE_HTML),
     ("<h1>ONE CLICK <span>Admin</span></h1>", "<h1>LUXR <span>Update</span></h1>"),
     ("Firmware-Update und Wartung für den M-VAVE FM-1 über USB.",
-     "LUXR, die Drum-Machine-Firmware für den M-VAVE FM-1, per USB installieren."),
+     "LUXR, die Drum-Machine-Firmware für den M-VAVE FM-1, per USB installieren. "
+     "Für das SMK-37 (Pro, Elite, MKE-P37): <a href=\"smk37/\">SMK-37-Firmware</a> · <a href=\"smk37/demo.html\">Demo</a>."),
     ("<small>oneclick.fwsc</small>", "<small>luxr.fwsc</small>"),
     ("<li>Paket wählen, gebaut mit <code>tools/build.py</code> (Kennung FM-1_8xx).</li>",
      "<li>Die Firmware dieses Builds ist schon geladen; oder eine eigene <code>luxr.fwsc</code> wählen, gebaut mit "
