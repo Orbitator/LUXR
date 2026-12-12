@@ -4,8 +4,10 @@
 
 As ONE CLICK's page: luxr.fwsc of the same build lies next to it (GitHub Pages) and is loaded at once; another file
 can still be picked. It accepts LUXR packages (FM-1_87x), names LUXR on the device and leaves out ONE CLICK's
-samples and info queries. Section 4 backs up the patches over USB (LUXR's frames 7D 'O' 'C' 40..47, lx_ui.c) to a
-.luxr file and restores one; an update backs them up before and restores them after, when the device can. The official V15 and the emergency help stay as they are."""
+samples and info queries. Section 4 backs up the patches over USB (LUXR's frames 7D 'O' 'C' 40..47, lx_ui.c; the code in
+web/luxr-backup.js, shared with the SMK-37 page) to a .luxr file and restores one; an update backs them up before (and
+does not start when that fails) and restores them after, when the device can. It also checks a full flash backup (a
+1 MiB image read in UBOOT: no browser can read the flash itself). The official V15 and the emergency help stay as they are."""
 import re, pathlib
 r = pathlib.Path(__file__).resolve().parent
 def strip(src):
@@ -25,81 +27,34 @@ BACKUP_HTML = """  <section aria-labelledby="h-bk">
     <div class="row"><button id="bkLoad" disabled>Backup zurückspielen</button></div>
     <label class="check"><input type="checkbox" id="bkAuto" checked> <span>Beim Installieren vorher ein Backup ziehen
     (als Datei gespeichert) und es danach zurückspielen.</span></label>
+    <details><summary>Vollständiges Flash-Backup (optional)</summary>
+      <p class="hint" style="margin-top:8px">Das ganze Flash (Programm, Einstellungen, Patches, Samples) lässt sich nur im
+      Masken-ROM-Modus UBOOT des Chips lesen, als USB-Massenspeicher, den kein Browser öffnen darf; über MIDI liest das Gerät nur
+      vom Computer. Mit <a href="https://github.com/kagaimiq/jl-uboot-tool" target="_blank" rel="noopener" style="color:inherit">jl-uboot-tool</a>:
+      <code>read 0 0x100000 fm1-flash-backup.bin</code> (zurück: <code>write 0 fm1-flash-backup.bin</code>). Hier gewählt, prüft
+      die Seite Größe und Inhalt; die Datei verlässt den Browser nicht.</p>
+      <input id="dumpFile" type="file" accept=".bin,.img,.dump,application/octet-stream" aria-label="Flash-Backup prüfen">
+      <p class="hint" id="dumpState"></p>
+    </details>
   </section>
 
 """
-BACKUP_JS = r"""/* ---- 3: LUXR's backup: its patches over USB (7D 'O' 'C' 40..47, lx_ui.c), a .luxr file: "LUXRBK01", the count, then
- * each slot: its number, its length (4, LE), its bytes as stored */
+BACKUP_JS = r"""/* ---- 3: LUXR's backup (web/luxr-backup.js): its patches over USB, a .luxr file; a full flash backup checked */
+""" + strip((r / "luxr-backup.js").read_text()) + r"""
 let lxDev = null, preBackup = null, bkPicked = null;
-const lx4 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
-const lxr4 = (b, i) => (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0;
-async function lxAsk(link, cmd, data, ms = 2500) {
-  link.drain(); link.send([0xF0, 0x7D, 0x4F, 0x43, cmd, ...OC.pack7(data), 0xF7]);
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    const p = await link.read(end - Date.now());
-    if (p && p[1] === 0x7D && p[2] === 0x4F && p[3] === 0x43 && p[4] === cmd + 1) return OC.unpack7(p.slice(5, -1));
-  }
-  return null;
-}
-async function lxInfo(link) {
-  const r = await lxAsk(link, 0x40, [], 1500);
-  if (!r || String.fromCharCode(...r.slice(0, 4)) !== "LUXR") return null;
-  const z = r.indexOf(0, 4), n = r[z + 1], size = lxr4(r, z + 2);   // then the slots in use: a bit each, (n + 7) / 8 bytes
-  const slots = []; for (let s = 0; s < n; s++) if ((r[z + 6 + (s >> 3)] >> (s & 7)) & 1) slots.push(s);
-  return { ver: "LUXR " + String.fromCharCode(...r.slice(4, z)), n, size, slots };
-}
-async function lxBackup(link) {
-  const inf = await lxInfo(link); if (!inf) return null;
-  const slots = [];
-  for (const s of inf.slots) {
-    const b = new Uint8Array(inf.size);
-    for (let off = 0; off < inf.size; off += 256) {
-      const r = await lxAsk(link, 0x42, [s, ...lx4(off)]);
-      if (!r || r.length < 5) throw new Error(`Platz ${s + 1}: keine Antwort`);
-      b.set(r.slice(5, 5 + Math.min(256, inf.size - off)), off);
-    }
-    slots.push({ s, bytes: b });
-    status(`Backup: Platz ${s + 1} gelesen …`); log(`backup slot ${s + 1}: ${b.length} B`);
-  }
-  return { ver: inf.ver, slots };
-}
-async function lxRestore(link, bk) {
-  for (const { s, bytes } of bk.slots) {
-    for (let off = 0; off < bytes.length; off += 256) {
-      const r = await lxAsk(link, 0x44, [s, ...lx4(off), ...bytes.slice(off, off + 256)]);
-      if (!r || r[0] !== 0) throw new Error(`Platz ${s + 1}: Übertragung abgelehnt`);
-    }
-    const c = await lxAsk(link, 0x46, [s, ...lx4(bytes.length)], 5000);
-    if (!c || c[0] !== 0) throw new Error(`Platz ${s + 1}: ${c && c[0] === 4 ? "Flash-Fehler" : "kein gültiger Patch"}`);
-    status(`Zurückspielen: Platz ${s + 1} geschrieben …`); log(`restore slot ${s + 1}`);
-  }
-}
-function bkBytes(bk) {
-  const parts = [..."LUXRBK01"].map((c) => c.charCodeAt(0)); parts.push(bk.slots.length);
-  let n = parts.length; for (const x of bk.slots) n += 5 + x.bytes.length;
-  const out = new Uint8Array(n); out.set(parts, 0); let o = parts.length;
-  for (const x of bk.slots) { out[o++] = x.s; out.set(lx4(x.bytes.length), o); o += 4; out.set(x.bytes, o); o += x.bytes.length; }
-  return out;
-}
-function bkParse(u8) {
-  if (String.fromCharCode(...u8.slice(0, 8)) !== "LUXRBK01") throw new Error("Keine LUXR-Backup-Datei.");
-  const slots = []; let o = 9;
-  for (let k = 0; k < u8[8]; k++) { const s = u8[o], len = lxr4(u8, o + 1); slots.push({ s, bytes: u8.slice(o + 5, o + 5 + len) }); o += 5 + len; }
-  return { slots };
-}
+const bkRead = (s) => { status(`Backup: Platz ${s + 1} gelesen …`); log(`backup slot ${s + 1}`); };
+const bkWrote = (s) => { status(`Zurückspielen: Platz ${s + 1} geschrieben …`); log(`restore slot ${s + 1}`); };
 function bkDownload(bk) {
-  const d = new Date(), p = (x) => String(x).padStart(2, "0");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([bkBytes(bk)], { type: "application/octet-stream" }));
-  a.download = `luxr-backup-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.luxr`;
+  a.download = stampName("luxr-backup", "luxr");
   document.body.appendChild(a); a.click(); a.remove();
   status(`Backup: ${bk.slots.length} Patches gespeichert (${a.download}).`, "ok");
 }
 $("bkSave").onclick = async () => {
   if (!dev || !lxDev) return;
   lock(true);
-  try { const bk = await lxBackup(dev.link); if (bk) bkDownload(bk); else status("Das Gerät kennt das Backup nicht (LUXR vorher aktualisieren).", "warn"); }
+  try { const bk = await lxBackup(dev.link, bkRead); if (bk) bkDownload(bk); else status("Das Gerät kennt das Backup nicht (LUXR vorher aktualisieren).", "warn"); }
   catch (e) { status("Backup: " + e.message, "err"); }
   lock(false);
 };
@@ -112,9 +67,21 @@ $("bkFile").onchange = async () => {
 $("bkLoad").onclick = async () => {
   if (!dev || !lxDev || !bkPicked) return;
   lock(true);
-  try { await lxRestore(dev.link, bkPicked); status(`${bkPicked.slots.length} Patches zurückgespielt.`, "ok"); lxDev = await lxInfo(dev.link); }
+  try { await lxRestore(dev.link, bkPicked, lxDev.n, bkWrote); status(`${bkPicked.slots.length} Patches zurückgespielt.`, "ok"); lxDev = await lxInfo(dev.link); }
   catch (e) { status("Zurückspielen: " + e.message, "err"); }
   lock(false);
+};
+$("dumpFile").onchange = async () => {
+  const f = $("dumpFile").files[0], el = $("dumpState");
+  if (!f) return;
+  try {
+    const u8 = new Uint8Array(await f.arrayBuffer()), { errors, warnings } = flashCheck(u8, "fm1");
+    if (errors.length) { el.textContent = errors.join(" "); el.className = "hint status err"; return; }
+    const sha = await sha256hex(u8);
+    el.textContent = `${f.name}: 1 MiB, Inhalt plausibel. SHA-256 ${sha}` + (warnings.length ? ". " + warnings.join(" ") : ".");
+    el.className = "hint status " + (warnings.length ? "warn" : "ok");
+    log(`flash backup ${f.name}: sha256 ${sha}`);
+  } catch (e) { el.textContent = e.message; el.className = "hint status err"; }
 };
 
 """
@@ -159,6 +126,7 @@ EDITS = [   # (what, replacement): each must occur exactly once
     ('/* ---- 2: the package */', BACKUP_JS + '/* ---- 2: the package */'),
     ('  $("smpRefresh").disabled = $("smpClear").disabled =',
      '  $("bkSave").disabled = on || !lxDev; $("bkLoad").disabled = on || !lxDev || !bkPicked;\n'
+     '  $("dumpFile").disabled = on;\n'
      '  $("smpRefresh").disabled = $("smpClear").disabled ='),
     ('    $("iStore").textContent = "–";\n',
      '    $("iStore").textContent = "–";\n'
@@ -175,8 +143,13 @@ EDITS = [   # (what, replacement): each must occur exactly once
      'lock(true); $("bar").value = 0;\n'
      '  preBackup = null;\n'
      '  if (dev && lxDev && $("bkAuto").checked) {   /* (the patches first: saved as a file, restored afterwards) */\n'
-     '    try { status("Backup vor dem Update …"); preBackup = await lxBackup(dev.link); if (preBackup) bkDownload(preBackup); }\n'
-     '    catch (e) { log("Backup: " + (e.stack || e)); }\n'
+     '    try { status("Backup vor dem Update …"); preBackup = await lxBackup(dev.link, bkRead); if (preBackup) bkDownload(preBackup); }\n'
+     '    catch (e) {\n'
+     '      log("Backup: " + (e.stack || e));\n'
+     '      status("Das Backup vor dem Update ging nicht: " + e.message + ". Nichts wurde geschrieben; erneut versuchen oder das "\n'
+     '        + "Häkchen „Beim Installieren vorher ein Backup ziehen“ entfernen.", "err");\n'
+     '      lock(false); return;\n'
+     '    }\n'
      '  }\n'
      '  if (dev) { dev.link.close(); dev = null; }'),
     ('    setTimeout(connect, 1500);',
@@ -184,7 +157,7 @@ EDITS = [   # (what, replacement): each must occur exactly once
      '      await connect();\n'
      '      if (preBackup && preBackup.slots.length && dev && lxDev) {\n'
      '        lock(true);\n'
-     '        try { await lxRestore(dev.link, preBackup); status(`Fertig: das FM-1 meldet ${product}, ${preBackup.slots.length} Patches zurückgespielt.`, "ok"); }\n'
+     '        try { await lxRestore(dev.link, preBackup, lxDev.n, bkWrote); status(`Fertig: das FM-1 meldet ${product}, ${preBackup.slots.length} Patches zurückgespielt.`, "ok"); }\n'
      '        catch (e) { status("Zurückspielen: " + e.message + " (die Backup-Datei ist gespeichert)", "err"); }\n'
      '        lock(false);\n'
      '      }\n'
@@ -264,6 +237,32 @@ EN = [
     writes such a file back (backups of older LUXR versions too, they are converted). Works with LUXR from the version
     this page brings."""),
     (">Backup herunterladen<", ">Download backup<"),
+    ("Vollständiges Flash-Backup (optional)", "Full flash backup (optional)"),
+    ("""Das ganze Flash (Programm, Einstellungen, Patches, Samples) lässt sich nur im
+      Masken-ROM-Modus UBOOT des Chips lesen, als USB-Massenspeicher, den kein Browser öffnen darf; über MIDI liest das Gerät nur
+      vom Computer. Mit""",
+     """The whole flash (program, settings, patches, samples) can only be read in the chip's mask-ROM UBOOT
+      mode, as a USB mass storage device that no browser may open; over MIDI the device only reads from the computer. With"""),
+    ("""(zurück: <code>write 0 fm1-flash-backup.bin</code>). Hier gewählt, prüft
+      die Seite Größe und Inhalt; die Datei verlässt den Browser nicht.""",
+     """(restore: <code>write 0 fm1-flash-backup.bin</code>). Chosen here, the page checks
+      its size and content; the file does not leave the browser."""),
+    ('aria-label="Flash-Backup prüfen"', 'aria-label="Check a flash backup"'),
+    ('"Die Backup-Datei ist unvollständig."', '"The backup file is incomplete."'),
+    ("`Die Datei hat ${u8.length} Bytes, ein vollständiges Flash-Backup hat genau ${FLASH_SIZE} (1 MiB).`",
+     "`The file has ${u8.length} bytes, a full flash backup has exactly ${FLASH_SIZE} (1 MiB).`"),
+    ('"Die Datei ist leer (nur 0xFF oder 0x00): das Auslesen hat nicht funktioniert."',
+     '"The file is empty (only 0xFF or 0x00): reading it out did not work."'),
+    ('"Der Kopfbereich (0x0000–0x3FFF, Bootloader) ist leer: kein Abbild eines startfähigen Geräts."',
+     '"The head (0x0000–0x3FFF, boot loader) is empty: not the image of a device that starts."'),
+    ('"Der Programmbereich ist leer: kein Abbild eines startfähigen Geräts."',
+     '"The program area is empty: not the image of a device that starts."'),
+    ('"Der Sektor der Werkskalibrierung (0xC1000) ist leer. Stammt das Backup wirklich von diesem Gerät?"',
+     '"The factory calibration sector (0xC1000) is empty. Is the backup really from this device?"'),
+    ("`${f.name}: 1 MiB, Inhalt plausibel. SHA-256 ${sha}`", "`${f.name}: 1 MiB, content plausible. SHA-256 ${sha}`"),
+    ('"Das Backup vor dem Update ging nicht: "', '"The backup before the update failed: "'),
+    ('". Nichts wurde geschrieben; erneut versuchen oder das "', '". Nothing was written; try again or untick "'),
+    ('"Häkchen „Beim Installieren vorher ein Backup ziehen“ entfernen."', '"“When installing, take a backup first”."'),
     (">Backup zurückspielen<", ">Restore backup<"),
     ("""Beim Installieren vorher ein Backup ziehen
     (als Datei gespeichert) und es danach zurückspielen.""",
@@ -349,6 +348,7 @@ EN = [
     ('"Gelöscht."', '"Deleted."'),
     ("`Platz ${s + 1}: keine Antwort`", "`slot ${s + 1}: no answer`"),
     ("`Backup: Platz ${s + 1} gelesen …`", "`Backup: slot ${s + 1} read …`"),
+    ("`Backup: ${bk.slots.length} Patches gespeichert (${a.download}).`", "`Backup: ${bk.slots.length} patches saved (${a.download}).`"),
     ("`Platz ${s + 1}: Übertragung abgelehnt`", "`slot ${s + 1}: transfer refused`"),
     ('`Platz ${s + 1}: ${c && c[0] === 4 ? "Flash-Fehler" : "kein gültiger Patch"}`', '`slot ${s + 1}: ${c && c[0] === 4 ? "flash error" : "not a valid patch"}`'),
     ("`Zurückspielen: Platz ${s + 1} geschrieben …`", "`Restore: slot ${s + 1} written …`"),

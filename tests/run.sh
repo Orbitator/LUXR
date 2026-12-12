@@ -30,7 +30,9 @@ cc -std=gnu99 -Wall -Wno-unused-function -fsanitize=address,undefined -Ifirmware
    -o build/smk_flash_test tests/smk_flash_test.c
 build/smk_flash_test
 node tests/smk_install_test.mjs
+node tests/backup_test.mjs
 python3 web/make_luxr_smk37_install.py >/dev/null
+python3 web/make_luxr_admin.py >/dev/null
 python3 -c "import sys;sys.path.insert(0,'tools');import fm1_install as f;\
 a=[('SMK-37 Pro_870','ota-SMK-37 Pro_870',1),('SMK-37 Pro_870','SMK-37 Elite_870',0),('FM-1_870','SMK-37 Pro_870',0),\
 ('MKE-P37_870','ota-MKE-P37_870',1),('SMK-37 Elite_016','MKE-P37_870',0)];\

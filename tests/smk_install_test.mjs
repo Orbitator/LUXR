@@ -20,5 +20,7 @@ ok(page.includes("const isLuxr = (product) => new RegExp(`^(${MODELS.join(\"|\")
 for (const p of ["SMK-37 Pro_870", "SMK-37 Elite_871", "MKE-P37_879"]) ok(isLuxr(p), p);
 for (const p of ["FM-1_870", "SMK-37 Pro_016", "SMK-37 Pro_900", "SMK-37_870", "SMK-37 Pro_8701"]) ok(!isLuxr(p), "refused " + p);
 ok(/\$\("install"\)\.disabled = on \|\| !pkg \|\| !ok/.test(page), "install locked until the backup is confirmed");
+ok(/flashCheck\(u8, "smk37"\)/.test(page) && /\$\("bkOk"\)\.checked = true;/.test(page), "a checked flash backup ticks the box");
+ok(page.indexOf("preBackup = await lxBackup(") < page.indexOf("await up.install(image, product, step)"), "the patches saved before the install");
 console.log(`smk install: ${fails ? "FAILED" : "ok"}`);
 process.exit(fails ? 1 : 0);
