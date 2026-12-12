@@ -7,6 +7,8 @@ ONE CLICK (Felucca: Update über USB, UBOOT-Rettung, Display, Speicher), nur die
 Dieses Repository ist aus [ONE CLICK FM-1](https://github.com/Orbitator/oneclick-fm1) hervorgegangen; dessen Anleitung
 steht in [README-ONECLICK.md](README-ONECLICK.md) (dort auch die Plattform, der Emulator und die Companion-App).
 
+**Auch für das SMK-37** (Pro, Elite, MKE-P37: gleicher Chip, Pads als Steps, Fader, Räder): siehe [SMK37.md](SMK37.md).
+
 Status: **v0.1, auf dem Rechner getestet (tests/test_lx.c), noch nie auf einem FM-1 gelaufen.** Neu (Speicherformat
 LXP7): Parameter-Locks mit Motion-Rec, NUDGE (Microtiming), FILL, Tempo pro Spur, Songmodus, Master-Filter, MIDI-Clock
 In/Out, Notenausgabe pro Sound und CC-Learn – siehe [Performance und MIDI](#performance-und-midi).
@@ -149,7 +151,7 @@ quantisiert geschrieben; mit ERASE (SHIFT + REC) löscht ein gehaltenes Pad die 
 **Patches.** Ein Patch ist ein Kit (die acht Sounds samt LFOs und Sends, MIDI-Ausgabekanal und -Note, Tune, Decay,
 Drive/Delay/Reverb) und seine 16 Patterns (jede Spur bis 64 Steps, eigene Länge und SPEED, Velocity/Probability/Pan/
 Substeps/NUDGE je Step, bis 128 Parameter-Locks je Pattern; Tempo, Swing, Chain, Mute/Solo, der Song).
-**36 Plätze** (je 8 KiB), also bis zu 36 Kits und 576 Patterns. **Beim Einschalten wird Patch 1 geladen** (Kit und Patterns), falls belegt. SAVE speichert beides oder nur Kit bzw. nur Patterns (der andere
+**36 Plätze** (je 8 KiB), also bis zu 36 Kits und 576 Patterns. **Beim Einschalten kommt zurück, was zuletzt geladen oder gespeichert wurde** – Kit und Patterns, auch aus zwei verschiedenen Plätzen (z. B. nur KIT aus 3, nur PATTERNS aus 7). Gemerkt wird das 3 s nach dem letzten Laden (ein Durchdrehen mit PRESETS schreibt nur einmal); nach NEW PATCH, oder wenn noch nichts gemerkt ist, wie bisher Patch 1, falls belegt. SAVE speichert beides oder nur Kit bzw. nur Patterns (der andere
 Teil bleibt, wie er auf dem Platz war); SHIFT + PRESETS lädt sie, ebenso KNOB 4 auf der STORE-Seite – beide nach der Auswahl von KNOB 3 (LOADS); PRESETS allein wählt nur den Platz.
 
 **Updates behalten die Patches.** Ein Firmware-Update schreibt nur das Programm, nicht den Speicher. Ältere

@@ -7,6 +7,9 @@
 #ifndef APP_BANNER
 #define APP_BANNER "ONE CLICK"                   /* the boot screen (lxrfm1.c: LUXR) */
 #endif
+#ifndef BOARD_NAME
+#define BOARD_NAME "FM-1"                        /* (lxrfm1.c: "SMK-37" on the SMK-37 build) */
+#endif
 extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
 extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[];
 
@@ -42,12 +45,18 @@ extern void isr_timer5(void);
 static uint8_t irq_live;                         /* after fm1_irq_enable_all: gen_lock may touch the IRQ flag */
 static void gen_lock(void) { if (irq_live) fm1_irq_off(); }
 static void gen_unlock(void) { if (irq_live) fm1_irq_on(); }
+#if BOARD_SMK37
+static uint32_t smk_xpressed;                    /* the SMK's own four buttons pressed (bit 0 KNOB BANK, 1 FADER BANK, 2 <, 3 >) */
+#endif
 static uint32_t io_pressed(void)
 {
     uint32_t m = fm1_input_edges(0), b, out = 0;
     for (b = 0; b < NB; b++)
         if ((m >> panel.btn[b]) & 1u)
             out |= 1u << b;
+#if BOARD_SMK37
+    smk_xpressed |= m & 15u;
+#endif
     return out;
 }
 static uint32_t io_held(void)
@@ -58,10 +67,74 @@ static uint32_t io_held(void)
             out |= 1u << b;
     return out;
 }
+#if BOARD_SMK37
+static uint32_t io_keys(void) { return fm1_in.knotes; }   /* (the keybed's 27 middle keys; the pads are steps) */
+#else
 static uint32_t io_keys(void) { return fm1_in.notes; }
+#endif
 static int32_t io_enc(uint32_t role) { return panel_enc(role); }
 static void io_led_button(uint32_t b, int on) { fm1_led_key(panel.btn[b % NB], on); }
+#if BOARD_SMK37
+static void io_led_key(uint32_t k, int on) { (void)k; (void)on; }   /* (no key LEDs: the pads show the steps) */
+/* ---- SMK-37: the controls the FM-1 does not have (lx_ui.c smk_*) ---- */
+static uint32_t io_smk_pressed(void)            /* KNOB BANK, FADER BANK, <, > pressed since the last call */
+{
+    uint32_t m = smk_xpressed;
+    smk_xpressed = 0;
+    return m;
+}
+static uint32_t io_smk_held(void) { return fm1_in.buttons & 15u; }
+static int32_t io_smk_event(void) { return smk_extkey_take(); }   /* keybed key (0..4, 32..36) or 0x40 + pad, << 8 | vel */
+static uint32_t io_key_vel(uint32_t k) { return fm1_in.key_vel[(SMK_KEY_F3 + k) % FM1_NKEY]; }
+static void io_smk_led(uint32_t id, int on) { fm1_led_key(id, on); }
+static void io_pad_led(uint32_t pad, uint32_t rgb) { padled_set(pad, (uint8_t)(rgb >> 16), (uint8_t)(rgb >> 8), (uint8_t)rgb); }
+static uint32_t io_fader(uint32_t i) { return fm1_in.frames < 200u ? 0x80u : fm1_in.fader[i & 3u]; }   /* 0..127 (0x80: settling) */
+/* the wheels (mux C addresses 4 pitch, 5 mod), self-calibrating (after Felucca's smk_wheels): the pitch wheel's rest
+ * is its centre (taken at power-on, followed slowly while it rests), each wheel's range grows to what it has reached
+ * (the travel is short: raw ~445..640 pitch, ~474..629 mod on a unit). Pitch -8192..8191 with a dead band; mod
+ * 0..127, up (lower raw) = more */
+static int16_t smk_bend14;
+static uint8_t smk_modw;
+static void smk_wheels(void)
+{
+    enum { DEAD = 12, SPAN0 = 80, MOD_LO = 485, MOD_HI = 615 };
+    static int32_t pc, plo, phi, mlo, mhi, rest;
+    int32_t p = fm1_in.wheel[0], m = fm1_in.wheel[1], d, b, mw;
+    if (fm1_in.frames < 300u)
+        return;
+    if (!pc) {
+        pc = p;
+        plo = p - SPAN0;
+        phi = p + SPAN0;
+        mlo = m < MOD_LO ? m : MOD_LO;
+        mhi = m > MOD_HI ? m : MOD_HI;
+    }
+    if (p < plo) plo = p;
+    if (p > phi) phi = p;
+    if (m < mlo) mlo = m;
+    if (m > mhi) mhi = m;
+    d = p - pc;
+    if (d > -DEAD && d < DEAD) {
+        b = 0;
+        if (++rest > 200) {
+            pc += d > 0 ? 1 : d < 0 ? -1 : 0;
+            rest = 0;
+        }
+    } else {
+        rest = 0;
+        b = d > 0 ? (d - DEAD) * 8191 / (phi - pc - DEAD > 1 ? phi - pc - DEAD : 1)
+                  : (d + DEAD) * 8192 / (pc - plo - DEAD > 1 ? pc - plo - DEAD : 1);
+        b = clamp(b, -8192, 8191);
+    }
+    mw = mhi - m <= DEAD ? 0 : (mhi - m - DEAD) * 127 / (mhi - mlo - DEAD > 1 ? mhi - mlo - DEAD : 1);
+    smk_bend14 = (int16_t)b;
+    smk_modw = (uint8_t)clamp(mw, 0, 127);
+}
+static int32_t io_bend(void) { smk_wheels(); return smk_bend14; }
+static uint32_t io_modw(void) { return smk_modw; }
+#else
 static void io_led_key(uint32_t k, int on) { fm1_led_key(14u + k, on); }
+#endif
 static int proto_send(const uint8_t *p, uint32_t n) { return ota_wire_send(p, n); }
 
 /* USB MIDI IN (audio ISR): notes (MIDI IN: channels 1..4 the tracks, or all the selected one); clock and the rest ignored */
@@ -80,6 +153,7 @@ static void midi_in_drain(void)
         midi_note(st, d1, d2);                    /* (oc_seq.c: MIDI IN mode, drums, recording) */
     }
 }
+#if !BOARD_SMK37                                 /* (the SMK-37's store: smk_store.c) */
 /* the store: OC_STORE_LO.. (oneclick.c), 4 KiB sectors; nothing without the expected flash */
 static int io_store_read(uint32_t off, void *d, uint32_t n)
 {
@@ -103,6 +177,7 @@ static const uint8_t *io_store_map(void)          /* the store read in place (th
 {
     return flash_ok ? (const uint8_t *)FL_XIP(OC_STORE_LO) : 0;
 }
+#endif
 /* the companion's frames (ours: 7D 'O' 'C'); the rest stays for the updater (ota_service) */
 static void proto_service(void)
 {
@@ -157,21 +232,35 @@ static void fm1_main(void)
 {
     uint32_t f;
     f = irq_save();
+#if BOARD_SMK37
+    {
+        uint32_t id = FL_FAR(fl_jedec_ram)();
+        flash_ok = FL_JEDEC_OK(id);               /* the SMK-37's 1 MiB part (fm1_flash_map.h) */
+    }
+#else
     flash_ok = FL_FAR(fl_jedec_ram)() == 0x856014u;   /* the expected 1 MiB part (else no update from here) */
+#endif
     irq_restore(f);
     if (flash_ok) {
         ota_boot_cleanup();                       /* the staging area an update left */
         fl_plain_window_init();                   /* the data area read in place unencrypted (the samples) */
+#if BOARD_SMK37
+        smk_store_boot();                         /* the store's owner: another firmware's data cleared first */
+#endif
     }
     lcd_init();
     palette_set(PAL_AMBER);                       /* (the banners' colours before ui_init) */
 #ifdef APP_BOOT_SCREEN
-    boot_screen(5, "FM-1 " OC_VERSION);           /* (lx_ui.c: the logo and a loading bar) */
+    boot_screen(5, BOARD_NAME " " OC_VERSION);           /* (lx_ui.c: the logo and a loading bar) */
 #else
-    oc_banner(APP_BANNER, "FM-1 " OC_VERSION);
+    oc_banner(APP_BANNER, BOARD_NAME " " OC_VERSION);
 #endif
     fm1_input_init();
     fm1_adc_init();
+#if BOARD_SMK37
+    if (flash_ok)                                 /* the factory key / pad velocity curves (USRTRIM, read only) */
+        smk_trim_load(fm1_xip_ptr(SMK_TRIM_FLASH));
+#endif
     panel_init();
     ui_init();
     master_boot();
@@ -218,6 +307,9 @@ static void fm1_main(void)
             enter_uboot("USB");
         ui_input();
         ui_leds();
+#if BOARD_SMK37
+        padled_flush();                           /* the pads' colours, between LCD transfers */
+#endif
         ui_draw(0);
         while (fm1_ms - m < 15u)                  /* ~60 frames a second at most */
             ;

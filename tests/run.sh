@@ -18,6 +18,23 @@ cc -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-sign-com
    -fno-sanitize=shift $CF -o build/test_lx tests/test_lx.c -lm
 build/test_lx build/lx
 clang --target=i686-unknown-none-elf -ffreestanding -fsyntax-only -Wall -Wno-unused-function -Ifirmware/hal $CF firmware/src/lxrfm1.c
+# LUXR on the SMK-37: the three models' firmware units and loaders type-checked; the flash rules on every sector
+for M in "SMK-37 Pro" "SMK-37 Elite" "MKE-P37"; do
+  clang --target=i686-unknown-none-elf -ffreestanding -fsyntax-only -Wall -Wno-unused-function -DBOARD_SMK37=1 \
+        "-DSMK_MODEL=\"$M\"" -Ifirmware/hal $CF firmware/src/lxrfm1.c
+  clang --target=i686-unknown-none-elf -ffreestanding -fsyntax-only -Wno-unused-function -DBOARD_SMK37=1 \
+        "-DSMK_MODEL=\"$M\"" -Ifirmware/hal $CF firmware/loader/loader.c
+done
+grep -q 'FL_IN(off, n, 0x000C4000u, 0x000E8000u)' firmware/src/lxrfm1.c   # (the allow-list smk_flash_test.c checks)
+cc -std=gnu99 -Wall -Wno-unused-function -fsanitize=address,undefined -Ifirmware/hal -Ifirmware/src \
+   -o build/smk_flash_test tests/smk_flash_test.c
+build/smk_flash_test
+node tests/smk_install_test.mjs
+python3 web/make_luxr_smk37_install.py >/dev/null
+python3 -c "import sys;sys.path.insert(0,'tools');import fm1_install as f;\
+a=[('SMK-37 Pro_870','ota-SMK-37 Pro_870',1),('SMK-37 Pro_870','SMK-37 Elite_870',0),('FM-1_870','SMK-37 Pro_870',0),\
+('MKE-P37_870','ota-MKE-P37_870',1),('SMK-37 Elite_016','MKE-P37_870',0)];\
+bad=[x for x in a if f.same_model(x[0],x[1])!=bool(x[2])];print('fm1_install models:',bad or 'ok');sys.exit(1 if bad else 0)"
 python3 -c "import importlib.util,sys;sys.argv=['x'];s=importlib.util.spec_from_file_location('b','tools/build.py');b=importlib.util.module_from_spec(s);s.loader.exec_module(b);e=b.mmio_check();print('register access:', e or 'hal/ only');sys.exit(1 if e else 0)"
 # LUXR for Ableton Move (Schwung): the module's plugin loaded as Schwung loads it (sound, parameters, state, instances)
 NATIVE=1 schwung/scripts/build.sh >/dev/null

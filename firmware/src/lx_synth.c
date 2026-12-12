@@ -9,6 +9,14 @@
  * Then the track mix (level, pan, delay and reverb sends), delay, reverb, the metronome, the master.
  * Fixed point: audio Q15, phases 2^32 a cycle; rendered in blocks of CTL samples. */
 
+#if defined(BOARD_SMK37) && BOARD_SMK37         /* the SMK-37's wheels (lx_core.h): the selected sound's tune, the master LP */
+#define LX_WTUNE(t) ((t) == smk_wtrk ? (int32_t)smk_wtune : 0)
+#define LX_MFLT ((int32_t)clamp(song.mflt - (int32_t)smk_wflt, -64, 63))
+#else
+#define LX_WTUNE(t) 0
+#define LX_MFLT song.mflt
+#endif
+
 /* ---------------------------------------------------------------- helpers --- */
 static inline int32_t sine(uint32_t ph)
 {
@@ -239,7 +247,7 @@ static void lx_render(uint32_t t, voice_t *v, const sound_t *s, int32_t *out, ui
     const uint8_t *p = s->p;
     uint32_t kind = TRK_KIND[t], i, inc = 0, minc = 0, fm = 0, spacing = 441, bursts = 3;
     int32_t gain = v->vel + (v->acc ? 30 : 0), drive = 16 + p[7] / 4, syn = s->syn;
-    int32_t tune = clamp(song.tune, -24, 24) * 16 + v->semi * 16 + lfo_amt(t, LD_PITCH, 12 * 16), lcut = lfo_amt(t, LD_FILTER, 64);
+    int32_t tune = clamp(song.tune, -24, 24) * 16 + v->semi * 16 + lfo_amt(t, LD_PITCH, 12 * 16) + LX_WTUNE(t), lcut = lfo_amt(t, LD_FILTER, 64);
     int32_t ka, kp = lx_k(15), kc = lx_k(12), kn = 0, kt = 0, ks, kd, f = 0, q = 50000, click = 0, noise = 0, color = 0;
     int32_t slvl = clamp(s->slvl + lfo_amt(t, LD_SAMPLE, 127), 0, 127);
     const int8_t *tr = s->smp >= TR_MACH0 ? MACH_TRANS[t][(s->smp - TR_MACH0) % MACH_TRANS_N]   /* the sample layer's */
@@ -676,7 +684,7 @@ static void drive_block(int32_t *L, int32_t *R, const int32_t *dv, uint32_t n)
 static int32_t mf_lp[2], mf_bp[2];
 static void mfilter_block(int32_t *L, int32_t *R, uint32_t n)
 {
-    int32_t v = song.mflt, hp = v > 0, f = SVF_F[clamp(hp ? v * 3 : 255 + v * 3, 0, 255)], q = 65534 - song.mres * 380;
+    int32_t v = LX_MFLT, hp = v > 0, f = SVF_F[clamp(hp ? v * 3 : 255 + v * 3, 0, 255)], q = 65534 - song.mres * 380;
     uint32_t i, c, k;
     for (c = 0; c < 2u; c++) {
         int32_t *x = c ? R : L, lp = mf_lp[c], bp = mf_bp[c];
@@ -948,7 +956,7 @@ static void mix_block(int32_t *out, uint32_t n)  /* n samples (n <= CTL) of the 
             }
         }
     }
-    if (song.mflt)                               /* the master filter (performance: MASTER page, a CC) */
+    if (LX_MFLT)                                 /* the master filter (performance: MASTER page, a CC; SMK-37: the mod wheel) */
         mfilter_block(L, R, n);
     for (i = 0; i < n; i++) {                    /* DC blocker (~7 Hz) on both sides */
         static int32_t dcl, dcr;

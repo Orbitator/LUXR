@@ -1,0 +1,153 @@
+# smk37-port.yaml: every decision for the SMK-37 port of LUXR, in one place.
+# Template and rules: https://github.com/genkigenki/fm1-to-smk37 (AGENTS.md, docs/06-mapping-patterns.md).
+# Change this file first, then the code.
+
+firmware:
+  name: LUXR
+  upstream: ""              # LUXR is its own firmware (Felucca-derived tree, copied, no shared history)
+  base: 89908da             # main after v0.5.1 (Schwung release); FM-1 firmware unchanged since
+  family: felucca
+  board_layer: by_hand      # from genkigenki/Felucca smk37 (Felucca 1.6, 1727537), applied by hand
+  lost_on_smk:
+    - TRS MIDI IN / clock in (PH8 is a key-matrix row on the SMK-37; USB MIDI in/clock stays)
+    - patch slots 36 -> 32 (the SMK-37 keeps factory data in part of the area; guard sectors around it, owner's choice)
+    - legacy store migration (LXP layout 1/2 from old FM-1 versions) is not carried over
+  priorities:
+    - pads as 16 step buttons of the selected sound, with playhead
+    - faders as mixer of the 8 sounds (soft takeover)
+    - patterns / chain / song from the outer keys
+    - FM-1 behaviour of the middle 27 keys unchanged
+
+delivery:
+  mode: own
+  pr: ""
+  fork: ""                  # branch smk37 in this repository; merged only with the owner's OK
+  package: luxr-smk37.fwsc, luxr-smk37-elite.fwsc, luxr-smk37-mke.fwsc
+  usb_name: ONE CLICK FM-1  # unchanged (firmware's own string), every installer filter includes it
+  data_family: LUXR         # own family: stock/other data is cleared on first boot; this data on a switch back
+  copyright: "Orbitator"
+
+models:
+  - pro
+  - elite
+  - mke
+
+keys:
+  middle: fm1               # F3..G5 = the FM-1's 27 keys (on the SEQUENCER page the white keys stay steps)
+  outer: custom
+  outer_custom:
+    C3:  cue pattern 1
+    C#3: cue pattern 2
+    D3:  cue pattern 3
+    D#3: cue pattern 4
+    E3:  cue pattern 5
+    G#5: pattern back (cue previous)
+    A5:  pattern forward (cue next)
+    A#5: CHAIN on/off
+    B5:  SONG on/off
+    C6:  FILL (while held)
+  velocity: factory_with_setting
+  velocity_setting:          # new GLOBAL menu entry KEY VELOCITY
+    name: KEY VELOCITY
+    values: [DYNAMIC, SOFT, HARD, FIXED 64, FIXED 100, FIXED 127]
+    default: DYNAMIC         # DYNAMIC = the unit's factory curves (trimdat)
+
+pads:
+  pattern: steps
+  order: reading            # pads 1-8 top row (hw 0..7), 9-16 bottom (hw 8..15)
+  shows: the 16 steps of the selected sound in the bar chosen with < >
+  colours: screen           # the selected sound's colour
+  idle: dim                 # empty step dim, set step bright
+  playhead: bright          # white on the playing step
+  velocity: true            # a new step takes the pad velocity; tapping a set step clears it
+  notes: "with SHIFT held: pad 1-8 selects sound 1-8 (no trigger), pad 9-16 mutes sound 1-8"
+
+faders:
+  pattern: banks
+  takeover: soft
+  bank_button: FADER BANK
+  banks:                    # fader 1..4 = sound 1..4; SHIFT + FADER BANK switches to sounds 5..8
+    A: [level, level, level, level]
+    B: [pan, pan, pan, pan]
+    C: [delay send, delay send, delay send, delay send]
+    D: [reverb send, reverb send, reverb send, reverb send]
+  screen: bar
+
+wheels:
+  pitch:
+    target: macro
+    detail: tune of the selected sound, -12..+12 semitones, springs back to the stored tune at centre
+    applies_to: selected
+  mod:
+    target: filter
+    detail: master filter (centre detent not present: bottom = open, up = closes low-pass)
+  calibration: auto
+
+rules:
+  no_doubles: true
+  doubles_allowed:
+    - KNOB BANK held = SHIFT, same as GLO held (owner accepted)
+    - C6 FILL = the existing FILL key
+    - pads and white keys both set steps on the SEQUENCER page
+
+knobs:
+  layout: fm1               # K1 MASTER (virtual), K2 SELECT, K3 ALGORITHM, K4 PRESETS, K5-K8 = KNOB 1-4
+  K1: master
+  K2: select
+  K3: algorithm
+  K4: presets
+  K5: dial 1
+  K6: dial 2
+  K7: dial 3
+  K8: dial 4
+  step: detent
+  screen_labels: the on-screen KNOB 1-4 hints read K5-K8 on the SMK build
+
+buttons:
+  map: printed
+  names: firmware
+  printed:                  # FM-1 -> SMK-37
+    PLAY: SEQ PLAY
+    REC: SEQ REC
+    HOME: PATCH
+    ENV: CHORD
+    LFO: NOTE REPEAT
+    FX: FX
+    SCL: SCALE
+    EDIT: PARA
+    ARP: ARP
+    SEQ: SEQ
+    GLO: GLOBE
+    SAVE: BT
+    OCT-: OCTAVE -
+    OCT+: OCTAVE +
+  extra:
+    KNOB BANK: SHIFT while held (LED on while held)
+    FADER BANK: next fader bank (A-D); with SHIFT sounds 1-4 / 5-8
+    "<": bar back (the 16 steps shown on the pads)
+    ">": bar forward
+
+screen:
+  style: keep
+  colours: LUXR's sound colours, same on pads
+  rules:
+    - group screens by meaning; the knob block at the bottom of the screen
+    - the screen shows what you touch first (value next to the thing, a short hint line)
+    - same colours and same places on screen and panel
+    - no hidden modes; play first, few menus
+
+pedal: none
+
+midi:
+  trs_out: open             # see open_questions
+
+storage:
+  slots: 32                 # owner: 32 instead of 34, for safety margins
+  layout: "settings + 14 slots + owner tag in 0x9D000-0xBAFFF; 18 slots in 0xC4000-0xE7FFF"
+  guard: "0xC2000-0xC3FFF and 0xE8000-0xE9FFF never written (next to USRTRIM / the stock marker)"
+  allow_list: "RAM flash driver: only staging 0xBB000-0xBFFFF, the two windows, the stock marker sector 0xEA000"
+
+open_questions:
+  - TRS jack as MIDI OUT (UART1 TX, clock + notes)? default no
+  - pedal input (sustain / start-stop)? default none
+  - mod wheel direction for the filter (up = closes or up = opens)? default up = closes
